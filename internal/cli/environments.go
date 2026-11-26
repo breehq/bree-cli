@@ -22,7 +22,8 @@ func environmentsCmd(app *App) *cobra.Command {
 organization can have several (a repository often has one, but needn't); each
 task runs in one. A new organization starts with "default".`,
 	}
-	cmd.AddCommand(envListCmd(app), envShowCmd(app), envCreateCmd(app), envRetryCmd(app))
+	cmd.AddCommand(envListCmd(app), envShowCmd(app), envCreateCmd(app), envRetryCmd(app),
+		envValidateCmd(app), envBuildCmd(app), envBuildsCmd(app))
 	return cmd
 }
 

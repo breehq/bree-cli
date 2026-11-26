@@ -177,7 +177,10 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 
 func (c *Client) once(ctx context.Context, method, path string, body, out any) (int, error) {
 	var reader io.Reader
-	if body != nil {
+	raw, isRaw := body.(Raw)
+	if isRaw {
+		reader = bytes.NewReader(raw)
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return 0, err
@@ -190,7 +193,10 @@ func (c *Client) once(ctx context.Context, method, path string, body, out any) (
 	}
 	req.Header.Set("User-Agent", UserAgent())
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
+	switch {
+	case isRaw:
+		req.Header.Set("Content-Type", "application/octet-stream")
+	case body != nil:
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.Session != nil && c.Session.AccessToken() != "" {
