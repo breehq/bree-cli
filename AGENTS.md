@@ -1,0 +1,26 @@
+# AGENTS.md: bree-cli
+
+Bree's command-line interface, and its first human interface ([ADR 0010](https://github.com/benjaminwood/bree/blob/main/docs/decisions/0010-cli-first.md)): setup, onboarding, configuration and day-to-day use.
+
+## Read first
+
+This repo is one project of Bree. The rules that apply to every Bree repo are in the home repo:
+
+- `../AGENTS.md` when this repo is checked out inside the home repo, or [benjaminwood/bree/AGENTS.md](https://github.com/benjaminwood/bree/blob/main/AGENTS.md)
+- [docs/architecture.md](https://github.com/benjaminwood/bree/blob/main/docs/architecture.md) and [docs/decisions/](https://github.com/benjaminwood/bree/tree/main/docs/decisions)
+
+## Scope
+
+A client of the core's public API, authenticated as a principal like any other client. No database access, no admin backdoor, no endpoints of its own: if the CLI needs something, the API gets it. Usable by people and by agents alike. Never holds a credential other than the user's own Bree token.
+
+Go, built as a single static binary.
+
+## Working here
+
+- `nix develop` gives the toolchain, or use Go 1.26+.
+- `go build ./cmd/bree`, `go test ./...`, `go vet ./...`.
+- Standard library only until the design is settled.
+
+## Status
+
+Skeleton: `bree version` and `bree help`. The design (sign-in, credentials, onboarding, command structure, output, distribution) is being decided; don't build features until it is.

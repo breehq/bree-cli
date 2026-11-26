@@ -1,0 +1,6 @@
+/bree
+/dist/
+.DS_Store
+*.swp
+.vscode/
+.idea/
