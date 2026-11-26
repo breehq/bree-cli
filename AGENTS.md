@@ -19,8 +19,8 @@ Go, built as a single static binary.
 
 - `nix develop` gives the toolchain, or use Go 1.26+.
 - `go build ./cmd/bree`, `go test ./...`, `go vet ./...`.
-- Standard library only until the design is settled.
+- [docs/design.md](docs/design.md) is the target design. Build a piece when the work in hand needs it, and mark it **Built** in the same change. Don't build ahead of need.
 
 ## Status
 
-Skeleton: `bree version` and `bree help`. The design (sign-in, credentials, onboarding, command structure, output, distribution) is being decided; don't build features until it is.
+Skeleton: `bree version` and `bree help`. Every design decision is still **Planned**.
