@@ -33,7 +33,10 @@ bree auth signup --server https://bree.example.com
 bree invites accept
 ```
 
-Give the organization model access, and wait for its runtime (where its agents run):
+A new organization has one environment, `default`: the kind of workspace Bree's
+tasks run in. Add more with `bree environments create <name>`.
+
+Give the organization model access, and wait for it to be ready:
 
 ```bash
 bree models set anthropic        # paste an API key, or a token from `claude setup-token`
