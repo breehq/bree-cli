@@ -9,7 +9,10 @@
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in {
       devShells = forAll (pkgs: {
-        default = pkgs.mkShell { packages = [ pkgs.go pkgs.gopls ]; };
+        default = pkgs.mkShell {
+          packages = [ pkgs.go pkgs.gopls ];
+          CGO_ENABLED = "0";
+        };
       });
     };
 }

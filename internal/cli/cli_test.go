@@ -1,0 +1,258 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/benjaminwood/bree-cli/internal/clierr"
+	"github.com/zalando/go-keyring"
+)
+
+// fakeCore is just enough of the core's API to drive the CLI's flows.
+type fakeCore struct {
+	mu           sync.Mutex
+	polls        int
+	approveAfter int
+	access       string
+	refresh      string
+	orgs         []map[string]string
+	requests     []string
+}
+
+func (f *fakeCore) handler(t *testing.T) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.requests = append(f.requests, r.Method+" "+r.URL.Path+" org="+r.Header.Get("Bree-Org"))
+		if !strings.HasPrefix(r.Header.Get("User-Agent"), "bree-cli/") {
+			t.Errorf("missing User-Agent on %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+
+		reply := func(status int, v any) {
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(v)
+		}
+		authed := r.Header.Get("Authorization") == "Bearer "+f.access
+
+		switch r.URL.Path {
+		case "/api/v0/auth/device":
+			if body["setup_code"] == "WRONG" {
+				reply(400, map[string]string{"error": "invalid_setup_code", "error_description": "the setup code is wrong, used or expired"})
+				return
+			}
+			reply(200, map[string]any{"device_code": "bree_dc_secretdevicecode", "user_code": "BCDF-GHJK",
+				"verification_uri": "http://core/device", "verification_uri_complete": "http://core/device?code=BCDF-GHJK",
+				"expires_in": 600, "interval": 1})
+		case "/api/v0/auth/token":
+			if body["grant_type"] == "refresh_token" {
+				if body["refresh_token"] != f.refresh {
+					reply(400, map[string]string{"error": "invalid_grant", "error_description": "no"})
+					return
+				}
+				f.access, f.refresh = "bree_at_second", "bree_rt_second"
+				reply(200, map[string]any{"access_token": f.access, "refresh_token": f.refresh, "expires_in": 3600, "scope": "read write"})
+				return
+			}
+			f.polls++
+			if f.polls <= f.approveAfter {
+				reply(400, map[string]string{"error": "authorization_pending", "error_description": "waiting"})
+				return
+			}
+			f.access, f.refresh = "bree_at_first", "bree_rt_first"
+			reply(200, map[string]any{"access_token": f.access, "refresh_token": f.refresh, "expires_in": 3600, "scope": "read write setup"})
+		case "/api/v0/auth/revoke":
+			f.access = ""
+			reply(200, map[string]any{})
+		default:
+			if !authed {
+				reply(401, map[string]string{"error": "unauthenticated", "message": "sign in with: bree auth login"})
+				return
+			}
+			switch r.URL.Path {
+			case "/api/v0/me":
+				reply(200, map[string]any{"user": map[string]string{"id": "u1", "name": "Ada"}, "emails": []string{"ada@acme.test"},
+					"instance_admin": true, "memberships": f.orgs, "session": map[string]any{"scopes": []string{"read", "write"}}})
+			case "/api/v0/me/invitations":
+				reply(200, map[string]any{"invitations": []any{}})
+			case "/api/v0/orgs":
+				reply(200, map[string]any{"organizations": f.orgs})
+			case "/api/v0/members":
+				if r.Header.Get("Bree-Org") == "" {
+					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
+					return
+				}
+				reply(200, map[string]any{"members": []map[string]string{{"handle": "ada", "name": "Ada", "role": "owner"}}})
+			default:
+				reply(404, map[string]string{"error": "not_found", "message": "nothing here"})
+			}
+		}
+	})
+}
+
+type result struct {
+	code        int
+	stdout, err string
+}
+
+func run(t *testing.T, args ...string) result {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := Execute(args, Options{Stdout: &out, Stderr: &errOut})
+	return result{code, out.String(), errOut.String()}
+}
+
+func setup(t *testing.T, f *fakeCore) *httptest.Server {
+	t.Helper()
+	keyring.MockInit()
+	t.Setenv("BREE_CONFIG_DIR", t.TempDir())
+	t.Setenv("BREE_NO_BROWSER", "1")
+	t.Setenv("BREE_TOKEN", "")
+	t.Setenv("BREE_ORG", "")
+	t.Setenv("BREE_PROFILE", "")
+	srv := httptest.NewServer(f.handler(t))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func lines(t *testing.T, s string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("not JSON: %q", l)
+		}
+		if m["v"] != float64(1) {
+			t.Fatalf("missing envelope version: %q", l)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func TestLoginStreamsEventsAndStoresTheToken(t *testing.T) {
+	f := &fakeCore{approveAfter: 1}
+	srv := setup(t, f)
+
+	r := run(t, "auth", "login", "--server", srv.URL, "--setup")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	events := lines(t, r.stdout)
+	if events[0]["event"] != "authorize" || events[0]["user_code"] != "BCDF-GHJK" || events[0]["browser_opened"] != false {
+		t.Fatalf("first event: %v", events[0])
+	}
+	if events[1]["event"] != "heartbeat" {
+		t.Fatalf("expected a heartbeat while pending: %v", events[1])
+	}
+	last := events[len(events)-1]
+	if last["event"] != "logged_in" || last["credential_store"] != "keychain" || last["instance_admin"] != true {
+		t.Fatalf("last event: %v", last)
+	}
+	if strings.Contains(r.stdout+r.err, "bree_dc_secretdevicecode") {
+		t.Fatal("the device code leaked into output")
+	}
+
+	cfg, _ := os.ReadFile(filepath.Join(os.Getenv("BREE_CONFIG_DIR"), "config.toml"))
+	if !strings.Contains(string(cfg), srv.URL) || strings.Contains(string(cfg), "bree_at_") {
+		t.Fatalf("config: %s", cfg)
+	}
+}
+
+func TestSignupWithABadSetupCodeIsAUsageError(t *testing.T) {
+	srv := setup(t, &fakeCore{})
+	r := run(t, "auth", "signup", "--server", srv.URL, "--setup-code", "WRONG")
+	if r.code != clierr.ExitUsage {
+		t.Fatalf("exit %d", r.code)
+	}
+	if e := lines(t, r.stdout)[0]; e["error"] != "invalid_setup_code" {
+		t.Fatalf("error: %v", e)
+	}
+}
+
+func TestA401RefreshesOnceAndRetries(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme", "name": "Acme", "role": "owner", "handle": "ada"}}}
+	srv := setup(t, f)
+	if r := run(t, "auth", "login", "--server", srv.URL); r.code != 0 {
+		t.Fatalf("login: %s", r.err)
+	}
+	// The server stops accepting the stored token; refreshing yields one it accepts.
+	f.mu.Lock()
+	f.access = "bree_at_second"
+	f.mu.Unlock()
+	r := run(t, "members", "list")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	m := lines(t, r.stdout)[0]
+	if m["org"] != "acme" {
+		t.Fatalf("expected the only organization to be chosen: %v", m)
+	}
+}
+
+func TestOrganizationChoiceAndErrors(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "a"}, {"slug": "b"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "members", "list")
+	if r.code != clierr.ExitUsage || !strings.Contains(r.err, "several organizations (a, b)") {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if r := run(t, "members", "list", "--org", "b"); r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if r := run(t, "nope"); r.code != clierr.ExitUsage {
+		t.Fatalf("unknown command exit %d", r.code)
+	}
+}
+
+func TestSignedOutAndLogout(t *testing.T) {
+	f := &fakeCore{}
+	srv := setup(t, f)
+	if r := run(t, "auth", "status"); r.code != clierr.ExitUnauthorized {
+		t.Fatalf("exit %d", r.code)
+	}
+	run(t, "auth", "login", "--server", srv.URL)
+	r := run(t, "auth", "logout")
+	if r.code != 0 || lines(t, r.stdout)[0]["result"] != "signed_out" {
+		t.Fatalf("logout: %d %s", r.code, r.stdout)
+	}
+	if r := run(t, "auth", "status"); r.code != clierr.ExitUnauthorized {
+		t.Fatalf("after logout exit %d", r.code)
+	}
+
+	t.Setenv("BREE_TOKEN", "bree_at_from_env")
+	if r := run(t, "auth", "logout"); r.code != clierr.ExitUsage {
+		t.Fatalf("logout with BREE_TOKEN exit %d", r.code)
+	}
+}
+
+func TestLoginNeverSwitchesTheCurrentProfile(t *testing.T) {
+	srv := setup(t, &fakeCore{})
+	other := httptest.NewServer((&fakeCore{}).handler(t))
+	defer other.Close()
+
+	run(t, "auth", "login", "--server", srv.URL)
+	run(t, "auth", "login", "--server", other.URL)
+	r := run(t, "profile", "list")
+	var current []string
+	for _, p := range lines(t, r.stdout)[0]["profiles"].([]any) {
+		if p.(map[string]any)["current"] == true {
+			current = append(current, p.(map[string]any)["server"].(string))
+		}
+	}
+	if len(current) != 1 || current[0] != srv.URL {
+		t.Fatalf("current profile changed: %v", current)
+	}
+}

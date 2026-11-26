@@ -4,6 +4,7 @@ This is the target design for the CLI. We build it piece by piece, each piece al
 
 - **Planned:** agreed, not built.
 - **Built:** in the CLI, with tests.
+- **Partly built:** what's missing is named.
 
 When something is built, update its status here in the same change. If a decision turns out wrong, change it here first and say why in the commit message.
 
@@ -20,57 +21,57 @@ Where a decision needs something from the core, it's listed again under [What th
 
 | # | Decision | Status |
 |---|---|---|
-| A1 | **Browser sign-in uses the OAuth device authorization grant (RFC 8628).** The CLI prints a short user code and a URL, tries to open the browser, and waits. There's no local callback server, so it works over SSH, in containers and from an agent's shell. | Planned |
-| A2 | **The CLI waits by long-polling.** Each token request asks the server to hold the request open for up to 25 s and answer as soon as the person decides. If the server doesn't hold, the CLI falls back to polling at the normal interval. It handles `authorization_pending`, `slow_down` (which permanently adds 5 s to the interval), `access_denied` and `expired_token`. A dropped connection just means it polls again. The HTTP timeout is the hold time plus 15 s. | Planned |
-| A3 | **The deadline is the device code's `expires_in`.** Ctrl-C cancels and exits 130. A denied sign-in and an expired one each have their own error code. | Planned |
-| A4 | **The approval page names the client,** as "`bree <version> on <hostname>`". The same label appears on the token in the person's token list, where they can revoke it. | Planned |
-| A5 | **Least privilege at sign-in.** A plain sign-in grants read access, and flags ask for more (for example `--setup`, `--write`). When a command needs more, its error names the exact sign-in command to run. Scopes map to what the principal may do. | Planned |
-| A6 | **Signing up is a variant of signing in.** `bree auth signup` runs the same device flow, and the browser page starts with signup. A new person goes from nothing to signed in with one command. | Planned |
-| A7 | **On a fresh self-hosted install, the first signup proves it may create the first organization.** The server prints a one-time setup code when it starts with no organizations, and the first signup must present it. | Planned |
-| A8 | **With `--json`, sign-in streams NDJSON events:** first `{"v":1,"event":"authorize","url":…,"user_code":…,"browser_opened":…}`, then `{"v":1,"event":"logged_in",…}`. An agent runs it in the background, passes the URL to a person, and waits for the second line. | Planned |
-| A9 | **Whether to open a browser depends on the environment, not on whether there's a terminal.** Never in CI, over SSH, without a display, or when opted out (`--no-browser`, or an env var). `$BROWSER` wins when set; `wslview` is used under WSL. The browser is detached, with its stdio pointed at `/dev/null`, so it can't hold an agent's pipe open. | Planned |
+| A1 | **Browser sign-in uses the OAuth device authorization grant (RFC 8628).** The CLI prints a short user code and a URL, tries to open the browser, and waits. There's no local callback server, so it works over SSH, in containers and from an agent's shell. | Built |
+| A2 | **The CLI waits by long-polling.** Each token request asks the server to hold the request open for up to 25 s and answer as soon as the person decides. If the server doesn't hold, the CLI falls back to polling at the normal interval. It handles `authorization_pending`, `slow_down` (which permanently adds 5 s to the interval), `access_denied` and `expired_token`. A dropped connection just means it polls again. The HTTP timeout is the hold time plus 15 s. | Built |
+| A3 | **The deadline is the device code's `expires_in`.** Ctrl-C cancels and exits 130. A denied sign-in and an expired one each have their own error code. | Built |
+| A4 | **The approval page names the client,** as "`bree <version> on <hostname>`". The same label appears on the token in the person's token list, where they can revoke it. | Built |
+| A5 | **Least privilege at sign-in.** A plain sign-in grants read access, and flags ask for more (for example `--setup`, `--write`). When a command needs more, its error names the exact sign-in command to run. Scopes map to what the principal may do. | Built |
+| A6 | **Signing up is a variant of signing in.** `bree auth signup` runs the same device flow, and the browser page starts with signup. A new person goes from nothing to signed in with one command. | Built |
+| A7 | **On a fresh self-hosted install, the first signup proves it may create the first organization.** The server prints a one-time setup code when it starts with no organizations, and the first signup must present it. | Built |
+| A8 | **With `--json`, sign-in streams NDJSON events:** first `{"v":1,"event":"authorize","url":…,"user_code":…,"browser_opened":…}`, then `{"v":1,"event":"logged_in",…}`. An agent runs it in the background, passes the URL to a person, and waits for the second line. | Built |
+| A9 | **Whether to open a browser depends on the environment, not on whether there's a terminal.** Never in CI, over SSH, without a display, or when opted out (`--no-browser`, or an env var). `$BROWSER` wins when set; `wslview` is used under WSL. The browser is detached, with its stdio pointed at `/dev/null`, so it can't hold an agent's pipe open. | Built |
 | A10 | **Connecting Slack, GitHub or Linear works like sign-in.** These are OAuth installs that need a person's consent. The CLI prints the URL, opens the browser (A9), and waits on a held request until the connection exists, with `--json` events as in A8. | Planned |
 
 ## Credentials
 
 | # | Decision | Status |
 |---|---|---|
-| C1 | **Tokens live in the OS keychain:** macOS Keychain, Linux Secret Service or Windows Credential Manager. Storing a token in a 0600 file is opt-in on machines that have a keychain, and automatic only where there's no keychain, with a warning. | Planned |
-| C2 | **Lookup order:** env var, then keychain, then file. A token from the env var is never written to disk. `bree auth status` says which source was used. | Planned |
-| C3 | **Named profiles, one per server and organization pair.** `bree profile use <name>` switches between them. Signing in never changes the current profile silently, and signing out never picks a new current profile on its own. The server choice comes from `--profile`, then an env var, then the current profile. A bare loopback host defaults to `http`; anything else is `https`. | Planned |
-| C4 | **Access tokens are short-lived and come with refresh tokens.** The server enforces expiry and can revoke either token. A refresh that fails means signing in again, and the error says so. | Planned |
-| C5 | **Signing out revokes the token on the server, then deletes it locally.** It refuses when the token came from the env var. If the revoke fails, it still signs out locally and says how to revoke the token by hand. It supports `--dry-run`. | Planned |
+| C1 | **Tokens live in the OS keychain:** macOS Keychain, Linux Secret Service or Windows Credential Manager. Storing a token in a 0600 file is opt-in on machines that have a keychain, and automatic only where there's no keychain, with a warning. | Built |
+| C2 | **Lookup order:** env var, then keychain, then file. A token from the env var is never written to disk. `bree auth status` says which source was used. | Built |
+| C3 | **Named profiles, one per server and organization pair.** `bree profile use <name>` switches between them. Signing in never changes the current profile silently, and signing out never picks a new current profile on its own. The server choice comes from `--profile`, then an env var, then the current profile. A bare loopback host defaults to `http`; anything else is `https`. | Built |
+| C4 | **Access tokens are short-lived and come with refresh tokens.** The server enforces expiry and can revoke either token. A refresh that fails means signing in again, and the error says so. | Built |
+| C5 | **Signing out revokes the token on the server, then deletes it locally.** It refuses when the token came from the env var. If the revoke fails, it still signs out locally and says how to revoke the token by hand. It supports `--dry-run`. | Built |
 | C6 | **Non-interactive auth is a token in the env var.** `bree auth login --with-token` reads the token from stdin, never from an argument, and checks it against the server before saving it. | Planned |
 
 ## Onboarding
 
 | # | Decision | Status |
 |---|---|---|
-| O1 | **Onboarding has no wizard and no prompts by default.** It's a documented chain of small commands, each driven entirely by flags, so a person or an agent can run any step on its own or resume partway through. | Planned |
+| O1 | **Onboarding has no wizard and no prompts by default.** It's a documented chain of small commands, each driven entirely by flags, so a person or an agent can run any step on its own or resume partway through. | Built |
 | O2 | **An optional `bree init` for people.** It's interactive, but it only calls the same commands as O1, and it prints each one as it goes. | Planned |
-| O3 | **Commands that create things are idempotent by name.** Running one again with the same name returns the existing resource, with `result: created\|unchanged`. | Planned |
-| O4 | **Defaults come from context.** The organization comes from `--org`, then an env var, then the profile, then "your only organization". With several, the error lists them. The repository defaults to the current checkout's origin. | Planned |
+| O3 | **Commands that create things are idempotent by name.** Running one again with the same name returns the existing resource, with `result: created\|unchanged`. | Built |
+| O4 | **Defaults come from context.** The organization comes from `--org`, then an env var, then the profile, then "your only organization". With several, the error lists them. The repository defaults to the current checkout's origin. | Partly built: org resolution; the repository default comes with repository commands |
 | O5 | **Secrets are never printed to a terminal.** A command that produces a secret needs a destination: `--stdout` (refused when stdout is a terminal), `--output <file>` (a new 0600 file, never overwritten), or a target that takes it on stdin. If delivery fails after the server created the secret, the error names its id so it can be revoked. | Planned |
 
 ## Commands and configuration
 
 | # | Decision | Status |
 |---|---|---|
-| S1 | **Cobra, with noun-then-verb commands** (`bree tasks watch`, `bree auth login`). The CLI prints usage and errors itself, not through cobra. | Planned |
-| S2 | **Shell completion** for bash, zsh, fish and PowerShell. | Planned |
-| S3 | **Global flags:** `--profile`, `--org`, `--json`. Everything else belongs to its command. | Planned |
-| S4 | **Configuration is one TOML file,** at a location an env var can override. It's written atomically (a temp file, then a rename), and older formats are migrated on read. Precedence: flag, then env var, then config file, then default. | Planned |
+| S1 | **Cobra, with noun-then-verb commands** (`bree tasks watch`, `bree auth login`). The CLI prints usage and errors itself, not through cobra. | Built |
+| S2 | **Shell completion** for bash, zsh, fish and PowerShell. | Built |
+| S3 | **Global flags:** `--profile`, `--org`, `--json`. Everything else belongs to its command. | Built |
+| S4 | **Configuration is one TOML file,** at a location an env var can override. It's written atomically (a temp file, then a rename), and older formats are migrated on read. Precedence: flag, then env var, then config file, then default. | Built |
 | S5 | **Deprecated flags stay, hidden,** and print a note when used. | Planned |
 
 ## Output and errors
 
 | # | Decision | Status |
 |---|---|---|
-| R1 | **JSON when piped, tables or text on a terminal,** with `--json` to force JSON. Streams use NDJSON (`--format ndjson\|pretty`). Color appears only in pretty output. There are no spinners: long waits print heartbeat lines, on stderr for people and as `heartbeat` events in NDJSON. | Planned |
-| R2 | **Versioned JSON envelopes.** A single resource is `{"v":1,"<key>":…}`. A list is `{"v":1,"<key>":[…],"next_cursor":…}`. A change is `{…,"result":"created\|unchanged\|deleted","dry_run":bool}`. An event is `{"v":1,"event":…}`. | Planned |
-| R3 | **Stable error codes map to a fixed set of exit codes.** In JSON mode the error is also written to stdout as `{"v":1,"error":"<code>","message":…}`, capped at 512 bytes, and stderr always gets `Error: …`. The server's error codes pass through unchanged. The exit codes are below. | Planned |
-| R4 | **Panics become `internal_error`** (exit 9) with a "this is a bug" message. | Planned |
-| R5 | **Known secrets are masked in all output.** Tokens are registered with the redactor as they're loaded, and every output and error path masks them. | Planned |
+| R1 | **JSON when piped, tables or text on a terminal,** with `--json` to force JSON. Streams use NDJSON (`--format ndjson\|pretty`). Color appears only in pretty output. There are no spinners: long waits print heartbeat lines, on stderr for people and as `heartbeat` events in NDJSON. | Partly built: JSON when piped, tables, heartbeats; `--format ndjson` comes with streaming commands |
+| R2 | **Versioned JSON envelopes.** A single resource is `{"v":1,"<key>":…}`. A list is `{"v":1,"<key>":[…],"next_cursor":…}`. A change is `{…,"result":"created\|unchanged\|deleted","dry_run":bool}`. An event is `{"v":1,"event":…}`. | Built |
+| R3 | **Stable error codes map to a fixed set of exit codes.** In JSON mode the error is also written to stdout as `{"v":1,"error":"<code>","message":…}`, capped at 512 bytes, and stderr always gets `Error: …`. The server's error codes pass through unchanged. The exit codes are below. | Built |
+| R4 | **Panics become `internal_error`** (exit 9) with a "this is a bug" message. | Built |
+| R5 | **Known secrets are masked in all output.** Tokens are registered with the redactor as they're loaded, and every output and error path masks them. | Built |
 
 Exit codes (R3):
 
@@ -92,12 +93,12 @@ Exit codes (R3):
 
 | # | Decision | Status |
 |---|---|---|
-| P1 | **The client is generated from the core's OpenAPI spec,** which is the contract. The core owns the spec. A contract test fails when they drift. | Planned |
-| P2 | **Retries.** Only GETs and writes with an `Idempotency-Key` are retried: at most 3 attempts, with exponential backoff and ±20% jitter, on network errors, 429, 502, 503 and 504. `Retry-After` is honoured up to 10 s. Retries never run past the command's deadline, and the error reports how many attempts were made. | Planned |
+| P1 | **The client is generated from the core's OpenAPI spec,** which is the contract. The core owns the spec. A contract test fails when they drift. | Planned. Until then a thin hand-written client in `internal/api` |
+| P2 | **Retries.** Only GETs and writes with an `Idempotency-Key` are retried: at most 3 attempts, with exponential backoff and ±20% jitter, on network errors, 429, 502, 503 and 504. `Retry-After` is honoured up to 10 s. Retries never run past the command's deadline, and the error reports how many attempts were made. | Partly built: GETs only, until the core accepts idempotency keys (P3) |
 | P3 | **Every write sends an `Idempotency-Key`,** one per run and reused across that run's retries. `--idempotency-key` reuses a key across runs. | Planned |
-| P4 | **Timeouts:** 30 s per request by default, and `--timeout` for the whole command, which exits 8. | Planned |
-| P5 | **Version headers.** Every request sends `User-Agent: bree-cli/<version> (<os>/<arch>)`. The server sends the minimum CLI version it supports and the latest one it knows of. Below the minimum, the CLI refuses to run and says how to upgrade. | Planned |
-| P6 | **Fields added in newer servers are optional,** so an older server simply leaves them out. | Planned |
+| P4 | **Timeouts:** 30 s per request by default, and `--timeout` for the whole command, which exits 8. | Partly built: per-request timeouts; `--timeout` not yet |
+| P5 | **Version headers.** Every request sends `User-Agent: bree-cli/<version> (<os>/<arch>)`. The server sends the minimum CLI version it supports and the latest one it knows of. Below the minimum, the CLI refuses to run and says how to upgrade. | Built |
+| P6 | **Fields added in newer servers are optional,** so an older server simply leaves them out. | Built |
 | P7 | **Streams use the core's NDJSON long-poll** (`after` cursor plus `wait`). It passes through proxies. Revisit websockets only if streaming needs them. | Planned |
 
 ## Distribution and updates
@@ -112,7 +113,7 @@ Exit codes (R3):
 
 | # | Decision | Status |
 |---|---|---|
-| T1 | **Tests run the command tree in-process against `httptest` servers.** They use golden files for pretty and JSON output, plus PTY tests, signal and pipe tests, and `-race`. golangci-lint runs at a pinned version, and CI covers each OS. | Planned |
+| T1 | **Tests run the command tree in-process against `httptest` servers.** They use golden files for pretty and JSON output, plus PTY tests, signal and pipe tests, and `-race`. golangci-lint runs at a pinned version, and CI covers each OS. | Partly built: in-process tests against `httptest`; golden files, PTY and `-race` not yet |
 | T2 | **A contract test checks the CLI's own description.** Every command declares its exit codes and events (X1), and stdout stays valid JSON even when a command fails. | Planned |
 
 ## Other
@@ -121,11 +122,11 @@ Exit codes (R3):
 |---|---|---|
 | X1 | **`bree help --json` describes the whole CLI:** every command, argument and flag, with its exit codes, events and annotations (`mutates`, `destructive`, `idempotent`, `secret_flags`, `wait_default`). It's built from command annotations and validated by T2. | Planned |
 | X2 | **Human approval for risky actions.** When policy holds an action for approval, the server answers `202` with `result: pending_approval` and an approval URL, and the CLI exits 7. `--wait[=<duration>]` waits on a held request until a person decides. `--dry-run` reports that approval would be needed without asking for it. Some commands are for people only, and agents' tokens can't create tokens. | Planned |
-| X3 | **`--dry-run` on every command that changes something,** with the same `result` shape. | Planned |
+| X3 | **`--dry-run` on every command that changes something,** with the same `result` shape. | Partly built: `auth logout --dry-run` |
 | X4 | **`bree doctor`** runs structured checks (ok, warn, fail, skip), each with an error code, a message and the command that fixes it, with JSON output. | Planned |
-| X5 | **No telemetry.** `bree feedback` sends a report only when a person runs it. | Planned |
-| X6 | **No plugin system.** | Planned |
-| X7 | **Help text is written as prose:** what a credential can and can't do, an example for every command, and every refusal names the command that fixes it. | Planned |
+| X5 | **No telemetry.** `bree feedback` sends a report only when a person runs it. | Built |
+| X6 | **No plugin system.** | Built |
+| X7 | **Help text is written as prose:** what a credential can and can't do, an example for every command, and every refusal names the command that fixes it. | Built |
 
 ## Not adopted
 

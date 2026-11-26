@@ -11,7 +11,31 @@ The target design is [docs/design.md](docs/design.md).
 Go 1.26 or later (`nix develop` provides it).
 
 ```bash
-go build ./cmd/bree
+CGO_ENABLED=0 go build ./cmd/bree
 ./bree version
 go test ./...
 ```
+
+## Setting up a Bree install
+
+A fresh server logs a one-time setup code. Then:
+
+```bash
+bree auth signup --server https://bree.example.com --setup-code BCDF-GHJK-LMNP
+bree orgs create --name "Acme" --slug acme
+bree invites create --email teammate@example.com
+```
+
+The teammate runs:
+
+```bash
+bree auth signup --server https://bree.example.com
+bree invites accept
+```
+
+Signing in opens a browser where you approve the CLI. With no display (SSH, CI,
+containers) it prints the link instead. Add `--json` to any command for
+machine-readable output; sign-in then streams `authorize` and `logged_in` events.
+
+Credentials go in the OS keychain, or a 0600 file under `~/.config/bree/`
+where there's none. `BREE_TOKEN` overrides both.

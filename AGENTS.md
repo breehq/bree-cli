@@ -17,10 +17,11 @@ Go, built as a single static binary.
 
 ## Working here
 
-- `nix develop` gives the toolchain, or use Go 1.26+.
+- `nix develop` gives the toolchain, or use Go 1.26+. Builds are static: `CGO_ENABLED=0`.
 - `go build ./cmd/bree`, `go test ./...`, `go vet ./...`.
+- Tests run the command tree in-process against a fake core (`internal/cli/cli_test.go`). The keychain is mocked there. Try real flows against a dev core: see the README.
 - [docs/design.md](docs/design.md) is the target design. Build a piece when the work in hand needs it, and mark it **Built** in the same change. Don't build ahead of need.
 
 ## Status
 
-Skeleton: `bree version` and `bree help`. Every design decision is still **Planned**.
+Onboarding and sign-in work end to end against the core: `auth signup|login|status|logout|sessions`, `profile`, `orgs`, `members`, `invites`. See the statuses in [docs/design.md](docs/design.md).
