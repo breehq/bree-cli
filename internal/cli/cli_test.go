@@ -86,6 +86,25 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(200, map[string]any{"invitations": []any{}})
 			case "/api/v0/orgs":
 				reply(200, map[string]any{"organizations": f.orgs})
+			case "/api/v0/models/anthropic":
+				if body["credential"] != "sk-ant-oat01-secret" {
+					reply(422, map[string]string{"error": "invalid", "message": "bad credential"})
+					return
+				}
+				reply(200, map[string]any{"model": map[string]string{"provider": "anthropic", "kind": "anthropic_oauth_token"}})
+			case "/api/v0/conversations":
+				reply(201, map[string]any{"id": "c1", "front_agent": map[string]any{"status": "pending", "last_seq": 0}})
+			case "/api/v0/conversations/c1/messages":
+				reply(202, map[string]any{"message": map[string]string{"id": "m1"}, "turn": map[string]string{"id": "t1"}})
+			case "/api/v0/conversations/c1/events":
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				for _, e := range []string{
+					`{"seq":1,"type":"turn_started","turn_id":"t1","event":{"principal":{"display_name":"Ada"},"prompt":[{"text":"From Ada:\n\nhello"}]}}`,
+					`{"seq":2,"type":"acp_update","turn_id":"t1","event":{"acp":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi Ada."}}}}}`,
+					`{"seq":3,"type":"turn_completed","turn_id":"t1","event":{"stop_reason":"end_turn"}}`,
+				} {
+					w.Write([]byte(e + "\n"))
+				}
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
 					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
@@ -235,6 +254,50 @@ func TestSignedOutAndLogout(t *testing.T) {
 	t.Setenv("BREE_TOKEN", "bree_at_from_env")
 	if r := run(t, "auth", "logout"); r.code != clierr.ExitUsage {
 		t.Fatalf("logout with BREE_TOKEN exit %d", r.code)
+	}
+}
+
+func runWithStdin(t *testing.T, stdin string, args ...string) result {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := Execute(args, Options{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errOut})
+	return result{code, out.String(), errOut.String()}
+}
+
+func TestModelCredentialsComeFromStdinAndNeverEcho(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := runWithStdin(t, "sk-ant-oat01-secret\n", "models", "set", "anthropic")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if strings.Contains(r.stdout+r.err, "sk-ant-oat01-secret") {
+		t.Fatal("the credential was echoed")
+	}
+	if r := runWithStdin(t, "", "models", "set", "anthropic"); r.code != clierr.ExitUsage {
+		t.Fatalf("empty stdin: exit %d", r.code)
+	}
+}
+
+func TestANewConversationStreamsTheReplyAndStopsAtTheTurnsEnd(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "conversations", "new", "--message", "hello")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	var types []string
+	for _, e := range lines(t, r.stdout) {
+		if e["event"] == "agent_event" {
+			types = append(types, e["type"].(string))
+		}
+	}
+	if strings.Join(types, ",") != "turn_started,acp_update,turn_completed" {
+		t.Fatalf("events: %v", types)
 	}
 }
 

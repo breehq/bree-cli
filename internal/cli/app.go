@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -22,6 +23,7 @@ type App struct {
 	Cfg   *config.Config
 	Creds *credentials.Store
 	HTTP  *http.Client
+	Stdin io.Reader
 
 	ProfileFlag string
 	OrgFlag     string

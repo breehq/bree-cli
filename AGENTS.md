@@ -24,4 +24,4 @@ Go, built as a single static binary.
 
 ## Status
 
-Onboarding and sign-in work end to end against the core: `auth signup|login|status|logout|sessions`, `profile`, `orgs`, `members`, `invites`. See the statuses in [docs/design.md](docs/design.md).
+From a fresh install to talking with Bree, all from the CLI: `auth`, `profile`, `orgs` (with `show --wait` and `retry`), `members`, `invites`, `models`, `conversations` and `tasks`. See the statuses in [docs/design.md](docs/design.md).

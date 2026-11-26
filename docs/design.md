@@ -51,7 +51,7 @@ Where a decision needs something from the core, it's listed again under [What th
 | O2 | **An optional `bree init` for people.** It's interactive, but it only calls the same commands as O1, and it prints each one as it goes. | Planned |
 | O3 | **Commands that create things are idempotent by name.** Running one again with the same name returns the existing resource, with `result: created\|unchanged`. | Built |
 | O4 | **Defaults come from context.** The organization comes from `--org`, then an env var, then the profile, then "your only organization". With several, the error lists them. The repository defaults to the current checkout's origin. | Partly built: org resolution; the repository default comes with repository commands |
-| O5 | **Secrets are never printed to a terminal.** A command that produces a secret needs a destination: `--stdout` (refused when stdout is a terminal), `--output <file>` (a new 0600 file, never overwritten), or a target that takes it on stdin. If delivery fails after the server created the secret, the error names its id so it can be revoked. | Planned |
+| O5 | **Secrets are never printed to a terminal.** A command that produces a secret needs a destination: `--stdout` (refused when stdout is a terminal), `--output <file>` (a new 0600 file, never overwritten), or a target that takes it on stdin. If delivery fails after the server created the secret, the error names its id so it can be revoked. | Partly built: secrets go in on stdin, hidden at a terminal; no command produces one yet |
 
 ## Commands and configuration
 
@@ -99,7 +99,7 @@ Exit codes (R3):
 | P4 | **Timeouts:** 30 s per request by default, and `--timeout` for the whole command, which exits 8. | Partly built: per-request timeouts; `--timeout` not yet |
 | P5 | **Version headers.** Every request sends `User-Agent: bree-cli/<version> (<os>/<arch>)`. The server sends the minimum CLI version it supports and the latest one it knows of. Below the minimum, the CLI refuses to run and says how to upgrade. | Built |
 | P6 | **Fields added in newer servers are optional,** so an older server simply leaves them out. | Built |
-| P7 | **Streams use the core's NDJSON long-poll** (`after` cursor plus `wait`). It passes through proxies. Revisit websockets only if streaming needs them. | Planned |
+| P7 | **Streams use the core's NDJSON long-poll** (`after` cursor plus `wait`). It passes through proxies. Revisit websockets only if streaming needs them. | Built |
 
 ## Distribution and updates
 

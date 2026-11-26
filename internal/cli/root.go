@@ -20,6 +20,7 @@ import (
 
 // Options lets tests swap the process's surroundings.
 type Options struct {
+	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	HTTP           *http.Client
 }
@@ -29,7 +30,7 @@ func Execute(args []string, opts Options) (code int) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	app := &App{HTTP: opts.HTTP}
+	app := &App{HTTP: opts.HTTP, Stdin: opts.Stdin}
 	app.Out = output.New(opts.Stdout, opts.Stderr, false)
 
 	defer func() {
@@ -88,7 +89,8 @@ func newRoot(app *App) *cobra.Command {
 	root.PersistentFlags().StringVar(&app.OrgFlag, "org", "", "organization to act in, by slug")
 	root.PersistentFlags().BoolVar(&app.JSON, "json", false, "print JSON (the default when stdout isn't a terminal)")
 
-	root.AddCommand(authCmd(app), profileCmd(app), orgsCmd(app), membersCmd(app), invitesCmd(app), versionCmd(app))
+	root.AddCommand(authCmd(app), profileCmd(app), orgsCmd(app), membersCmd(app), invitesCmd(app),
+		modelsCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
 	return root
 }
 

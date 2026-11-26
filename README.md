@@ -33,6 +33,22 @@ bree auth signup --server https://bree.example.com
 bree invites accept
 ```
 
+Give the organization model access, and wait for its runtime (where its agents run):
+
+```bash
+bree models set anthropic        # paste an API key, or a token from `claude setup-token`
+bree orgs show --wait
+```
+
+Then talk to Bree:
+
+```bash
+bree conversations new --message "what can you do?"
+bree conversations say <id> "please bump our dependencies"
+bree tasks watch <task id>       # follow the work she hands off
+bree tasks say <task id> "use the latest minor versions only"
+```
+
 Signing in opens a browser where you approve the CLI. With no display (SSH, CI,
 containers) it prints the link instead. Add `--json` to any command for
 machine-readable output; sign-in then streams `authorize` and `logged_in` events.

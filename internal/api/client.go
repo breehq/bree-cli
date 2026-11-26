@@ -5,6 +5,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -69,6 +70,83 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 
 func (c *Client) Delete(ctx context.Context, path string, out any) error {
 	return c.Do(ctx, http.MethodDelete, path, nil, out)
+}
+
+// Event is one line of an agent's event stream.
+type Event struct {
+	Seq    int64           `json:"seq"`
+	Type   string          `json:"type"`
+	TurnID string          `json:"turn_id"`
+	At     string          `json:"at"`
+	Event  json.RawMessage `json:"event"`
+}
+
+// Stream long-polls an NDJSON event endpoint once: events after `after`, then
+// new ones until the server ends the response after `wait` seconds. Each event
+// goes to fn; fn returns true to stop early. It returns the last seq seen.
+func (c *Client) Stream(ctx context.Context, path string, after int64, wait int, fn func(Event) bool) (int64, bool, error) {
+	refreshed := false
+	for {
+		last, stopped, status, err := c.streamOnce(ctx, path, after, wait, fn)
+		if status == http.StatusUnauthorized && c.Session != nil && !refreshed {
+			refreshed = true
+			if ok, rerr := c.Session.Refresh(ctx); rerr != nil {
+				return after, false, rerr
+			} else if ok {
+				continue
+			}
+		}
+		return last, stopped, err
+	}
+}
+
+func (c *Client) streamOnce(ctx context.Context, path string, after int64, wait int, fn func(Event) bool) (int64, bool, int, error) {
+	url := fmt.Sprintf("%s/api/v0%s?after=%d&wait=%d", c.Server, path, after, wait)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return after, false, 0, err
+	}
+	req.Header.Set("User-Agent", UserAgent())
+	req.Header.Set("Accept", "application/x-ndjson, application/json")
+	if c.Session != nil && c.Session.AccessToken() != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Session.AccessToken())
+	}
+	if c.Org != "" {
+		req.Header.Set("Bree-Org", c.Org)
+	}
+	// Long polls outlive the default request timeout; the context bounds them.
+	resp, err := (&http.Client{Transport: c.http().Transport}).Do(req)
+	if err != nil {
+		return after, false, 0, &transportError{err}
+	}
+	defer resp.Body.Close()
+	if err := CheckVersion(resp.Header); err != nil {
+		return after, false, resp.StatusCode, err
+	}
+	if resp.StatusCode >= 400 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		e := &Error{Status: resp.StatusCode}
+		if json.Unmarshal(data, e) != nil || e.Code == "" {
+			e.Code, e.Message = "http_"+strconv.Itoa(resp.StatusCode), http.StatusText(resp.StatusCode)
+		}
+		return after, false, resp.StatusCode, e
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	for scanner.Scan() {
+		var e Event
+		if len(bytes.TrimSpace(scanner.Bytes())) == 0 || json.Unmarshal(scanner.Bytes(), &e) != nil {
+			continue
+		}
+		after = e.Seq
+		if fn(e) {
+			return after, true, resp.StatusCode, nil
+		}
+	}
+	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		return after, false, resp.StatusCode, &transportError{err}
+	}
+	return after, false, resp.StatusCode, ctx.Err()
 }
 
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {

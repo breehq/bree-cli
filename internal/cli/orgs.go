@@ -8,7 +8,7 @@ import (
 
 func orgsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{Use: "orgs", Short: "Your organizations"}
-	cmd.AddCommand(orgsListCmd(app), orgsCreateCmd(app), orgsUseCmd(app))
+	cmd.AddCommand(orgsListCmd(app), orgsCreateCmd(app), orgsShowCmd(app), orgsRetryCmd(app), orgsUseCmd(app))
 	return cmd
 }
 
@@ -91,7 +91,10 @@ Needs the setup scope: bree auth login --setup`,
 			}
 			if r.Result == "created" {
 				app.Out.Printf("Created %s (%s). You're its owner, @%s.\n", r.Organization.Name, r.Organization.Slug, r.Organization.Handle)
-				app.Out.Printf("\nNext, invite your team:\n  bree invites create --org %s --email teammate@example.com\n", r.Organization.Slug)
+				app.Out.Println("\nNext:")
+				app.Out.Println("  bree models set anthropic          give it model access")
+				app.Out.Println("  bree orgs show --wait              wait for its runtime")
+				app.Out.Println("  bree invites create --email <x>    invite your team")
 			} else {
 				app.Out.Printf("%s (%s) already exists, and you're a member. Nothing changed.\n", r.Organization.Name, r.Organization.Slug)
 			}
