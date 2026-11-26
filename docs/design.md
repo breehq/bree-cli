@@ -101,6 +101,19 @@ Exit codes (R3):
 | P6 | **Fields added in newer servers are optional,** so an older server simply leaves them out. | Built |
 | P7 | **Streams use the core's NDJSON long-poll** (`after` cursor plus `wait`). It passes through proxies. Revisit websockets only if streaming needs them. | Built |
 
+## Builds from local files
+
+ADR 0016 in the home repo: environment builds run from the files on disk, without a commit or a push.
+
+| # | Decision | Status |
+|---|---|---|
+| B1 | **The source is the project's files as git sees them:** tracked files and untracked ones that aren't ignored, committed or not. Outside a git repository, everything but `.git`. The project is the nearest directory with a `.bree` directory, from `--dir` up. | Built |
+| B2 | **Upload by content.** The CLI hashes each file, asks which hashes the organization lacks, uploads only those, then names the tree by its manifest. Modes are normalized to executable or not, plus symlinks. | Built |
+| B3 | **A build streams its events** as it runs: steps (running, cached, done, failed), logs, the warm stage, then the build. With `--json` they're NDJSON events named `build.<event>`. | Built |
+| B4 | **Following a build is separate from starting it.** A dropped connection doesn't stop the build; `bree environments builds <name>` shows it, and a command to reattach to its events comes with the core's support for it. | Partly built: listing; reattaching not yet |
+| B5 | **Hashing is cached by path, size and mtime,** so a large repository only rehashes what changed. | Planned |
+| B6 | **Validation is the builder's parser, through the API.** `bree environments validate` never parses definitions itself. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |

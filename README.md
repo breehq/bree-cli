@@ -36,6 +36,17 @@ bree invites accept
 A new organization has one environment, `default`: the kind of workspace Bree's
 tasks run in. Add more with `bree environments create <name>`.
 
+An environment can be built from a definition in your project's
+`.bree/environments/<name>.yml`, from the files on disk, committed or not:
+
+```bash
+bree environments validate
+bree environments build <name>   # uploads only what's new, then streams the build
+```
+
+When it's ready, tasks in that environment start with its services running
+and its warm stage done, for example a seeded database.
+
 Give the organization model access, and wait for it to be ready:
 
 ```bash
