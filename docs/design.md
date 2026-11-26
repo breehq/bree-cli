@@ -113,7 +113,7 @@ Exit codes (R3):
 
 | # | Decision | Status |
 |---|---|---|
-| T1 | **Tests run the command tree in-process against `httptest` servers.** They use golden files for pretty and JSON output, plus PTY tests, signal and pipe tests, and `-race`. golangci-lint runs at a pinned version, and CI covers each OS. | Partly built: in-process tests against `httptest`; golden files, PTY and `-race` not yet |
+| T1 | **Tests run the command tree in-process against `httptest` servers.** They use golden files for pretty and JSON output, plus PTY tests, signal and pipe tests, and `-race`. golangci-lint runs at a pinned version, and CI covers each OS. | Partly built: in-process tests against `httptest`; with `-race`; golden files and PTY tests not yet |
 | T2 | **A contract test checks the CLI's own description.** Every command declares its exit codes and events (X1), and stdout stays valid JSON even when a command fails. | Planned |
 
 ## Other

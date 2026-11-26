@@ -18,7 +18,7 @@ Go, built as a single static binary.
 ## Working here
 
 - `nix develop` gives the toolchain, or use Go 1.26+. Builds are static: `CGO_ENABLED=0`.
-- `go build ./cmd/bree`, `go test ./...`, `go vet ./...`.
+- `go build ./cmd/bree`, `go test ./...`, `go vet ./...`. Before committing: `CGO_ENABLED=1 go test -race ./...` (the race detector needs cgo; the binary doesn't).
 - Tests run the command tree in-process against a fake core (`internal/cli/cli_test.go`). The keychain is mocked there. Try real flows against a dev core: see the README.
 - [docs/design.md](docs/design.md) is the target design. Build a piece when the work in hand needs it, and mark it **Built** in the same change. Don't build ahead of need.
 
