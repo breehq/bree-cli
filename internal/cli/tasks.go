@@ -3,11 +3,13 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/benjaminwood/bree-cli/internal/api"
 	"github.com/benjaminwood/bree-cli/internal/clierr"
@@ -29,8 +31,36 @@ type task struct {
 	} `json:"pull_request"`
 	Runs         int    `json:"runs"`
 	LatestOutput string `json:"latest_output"`
+	CurrentRun   *struct {
+		Status string `json:"status"`
+	} `json:"current_run"`
+	PendingMessages int           `json:"pending_messages"`
+	LastSeq         int64         `json:"last_seq"`
+	RecentRuns      []taskRun     `json:"recent_runs"`
+	Messages        []taskMessage `json:"messages"`
 	// MessageID is a new task's first message: its instructions.
-	MessageID string `json:"message_id"`
+	MessageID string `json:"message_id,omitempty"`
+}
+
+type taskRun struct {
+	ID         string `json:"id"`
+	Status     string `json:"status"`
+	StopReason string `json:"stop_reason"`
+	Error      string `json:"error"`
+	StartedAt  string `json:"started_at"`
+	EndedAt    string `json:"ended_at"`
+}
+
+type taskMessage struct {
+	ID     string `json:"id"`
+	From   string `json:"from"`
+	Source string `json:"source"`
+	Via    string `json:"via"`
+	Status string `json:"status"`
+	RunID  string `json:"run_id"`
+	Error  string `json:"error"`
+	Body   string `json:"body"`
+	SentAt string `json:"sent_at"`
 }
 
 // taskSummary is a task as listed: enough to decide whether to continue it.
@@ -96,8 +126,33 @@ func tasksShowCmd(app *App) *cobra.Command {
 				env = "generic"
 			}
 			app.Out.Printf("Env        %s\n", env)
+			if len(t.RecentRuns) > 0 {
+				app.Out.Printf("\n%s\n", app.Out.Bold("Runs"))
+				for _, r := range t.RecentRuns {
+					why := r.StopReason
+					if r.Error != "" {
+						why = r.Error
+					}
+					app.Out.Printf("  %s  %s  %-9s %s\n", app.Out.Dim(shortID(r.ID)), app.Out.Dim(clock(r.StartedAt)), r.Status, why)
+				}
+			}
+			if len(t.Messages) > 0 {
+				app.Out.Printf("\n%s\n", app.Out.Bold("Messages"))
+				for _, m := range t.Messages {
+					run := "no run"
+					if m.RunID != "" {
+						run = "run " + shortID(m.RunID)
+					}
+					line := fmt.Sprintf("%s, %s (%s): %s, %s", m.From, m.Via, sourceName(m.Source), messageStatus(m.Status), run)
+					app.Out.Printf("  %s  %s\n", app.Out.Dim(clock(m.SentAt)), line)
+					app.Out.Printf("    %s\n", summary(m.Body))
+					if m.Error != "" {
+						app.Out.Printf("    %s\n", app.Out.Dim("error: "+m.Error))
+					}
+				}
+			}
 			if t.LatestOutput != "" {
-				app.Out.Printf("\n%s\n", strings.TrimSpace(t.LatestOutput))
+				app.Out.Printf("\n%s\n%s\n", app.Out.Bold("Latest output"), strings.TrimSpace(t.LatestOutput))
 			}
 			return nil
 		},
@@ -133,20 +188,54 @@ func tasksSayCmd(app *App) *cobra.Command {
 
 func tasksWatchCmd(app *App) *cobra.Command {
 	var after int64
+	var untilIdle bool
 	cmd := &cobra.Command{
 		Use:   "watch <id>",
-		Short: "Follow a task's agent as it works, until you stop it",
-		Args:  usageArgs(cobra.ExactArgs(1)),
+		Short: "Follow a task's agent as it works",
+		Long: `Follow a task's agent as it works, until you stop it. With --until-idle, follow
+its work in progress from now and return when it ends, failing if it failed;
+return at once if the agent has nothing to do.`,
+		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
 			if err != nil {
 				return err
 			}
-			return app.follow(cmd.Context(), c, "/tasks/"+args[0]+"/events", after, "")
+			path := "/tasks/" + args[0] + "/events"
+			if !untilIdle {
+				return app.follow(cmd.Context(), c, path, after, "")
+			}
+			var t task
+			if err := c.Get(cmd.Context(), "/tasks/"+args[0], &t); err != nil {
+				return api.CLIError(err)
+			}
+			if (t.CurrentRun == nil || t.CurrentRun.Status != "running") && t.PendingMessages == 0 {
+				if app.Out.JSON {
+					app.Out.Event("idle", map[string]any{"task_id": t.ID})
+				} else {
+					app.Out.Printf("%s is idle.\n", t.Title)
+				}
+				return nil
+			}
+			if !cmd.Flags().Changed("after") {
+				after = t.LastSeq
+			}
+			return app.followUntilIdle(cmd.Context(), c, path, after)
 		},
 	}
 	cmd.Flags().Int64Var(&after, "after", 0, "start after this event (0 replays everything)")
+	cmd.Flags().BoolVar(&untilIdle, "until-idle", false, "return when the work in progress ends")
 	return cmd
+}
+
+func sourceName(source string) string {
+	switch source {
+	case "front_agent":
+		return "by the front agent"
+	case "core":
+		return "from the core"
+	}
+	return "in person"
 }
 
 func tasksCancelCmd(app *App) *cobra.Command {
@@ -369,4 +458,32 @@ func (a *App) readAll() (string, error) {
 		return "", clierr.Usage("nothing was given on stdin")
 	}
 	return text, nil
+}
+
+// shortID is enough of a UUIDv7 to tell ids apart: their first digits are a timestamp.
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[len(id)-8:]
+	}
+	return id
+}
+
+// messageStatus says where a message stands, in words.
+func messageStatus(status string) string {
+	switch status {
+	case "inserted":
+		return "taken in"
+	case "sent":
+		return "sent, not taken in yet"
+	}
+	return status
+}
+
+// clock is a timestamp to the second, in local time.
+func clock(ts string) string {
+	t, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return ts
+	}
+	return t.Local().Format("2006-01-02 15:04:05")
 }

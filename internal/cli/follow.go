@@ -15,31 +15,56 @@ import (
 // when the run that took the message in ends, failing if the message didn't
 // reach the agent or the run failed; without one, it runs until interrupted.
 func (a *App) follow(ctx context.Context, c *api.Client, path string, after int64, message string) error {
-	var run, failed string
+	if message == "" {
+		return a.followUntil(ctx, c, path, after, nil)
+	}
+	var run string
+	return a.followUntil(ctx, c, path, after, func(e api.Event, en entry) (bool, string) {
+		if run == "" && en.answers(message) {
+			if en.Message.Error != nil {
+				return true, en.Message.Error.Message
+			}
+			run = e.RunID
+		}
+		if run != "" && e.RunID == run {
+			return runEnded(en)
+		}
+		return false, ""
+	})
+}
+
+// followUntilIdle streams an agent's events from after until a run ends.
+func (a *App) followUntilIdle(ctx context.Context, c *api.Client, path string, after int64) error {
+	return a.followUntil(ctx, c, path, after, func(_ api.Event, en entry) (bool, string) { return runEnded(en) })
+}
+
+// runEnded reports whether this entry ends a run, and why it failed if it did.
+func runEnded(en entry) (bool, string) {
+	reason, ok := en.runEnd()
+	if !ok {
+		return false, ""
+	}
+	if reason == "error" {
+		return true, "the agent stopped with an error"
+	}
+	return true, ""
+}
+
+// followUntil streams an agent's events from after, rendering each, until
+// stop says so (with a failure, or "" for success). A nil stop runs until
+// interrupted.
+func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after int64, stop func(api.Event, entry) (bool, string)) error {
+	var failed string
 	misses := 0
 	for {
 		last, stopped, err := c.Stream(ctx, path, after, 25, func(e api.Event) bool {
 			a.render(e)
-			if message == "" {
+			if stop == nil {
 				return false
 			}
-			entry := parse(e)
-			if run == "" && entry.answers(message) {
-				if entry.Message.Error != nil {
-					failed = entry.Message.Error.Message
-					return true
-				}
-				run = e.RunID
-			}
-			if run != "" && e.RunID == run {
-				if reason, ok := entry.runEnd(); ok {
-					if reason == "error" {
-						failed = "the agent stopped with an error"
-					}
-					return true
-				}
-			}
-			return false
+			done, why := stop(e, parse(e))
+			failed = why
+			return done
 		})
 		switch {
 		case stopped && failed != "":

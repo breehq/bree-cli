@@ -122,6 +122,8 @@ ADRs 0019 and 0020 in the home repo: a task works in one repository, and people 
 | T2 | **Existing work comes first.** When tasks the person can see already work on the branch, `start` lists them and exits 7; `--new` starts one anyway. | Built |
 | T3 | **Commands that send work wait for it.** `start` and `say` follow the task until the run that took the message in ends, exiting non-zero if the message didn't reach the agent or the run failed. `--no-wait` returns at once. | Built |
 | T4 | **Steering is a message.** `say` reaches the agent while it works; `stop` ends the work in progress and keeps the task, `cancel` closes it. | Built |
+| T5 | **A task's history is visible.** `show` lists its recent runs and messages: who sent each, directly or from a conversation, whether the agent took it in, in which run, and why it failed if it did. | Built |
+| T6 | **Attach and wait.** `watch --until-idle` follows a task's work in progress from now and returns when it ends, at once if there's none, so an agent can wait on a task it didn't start. | Built |
 
 ## Distribution and updates
 

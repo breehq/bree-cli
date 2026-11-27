@@ -3,10 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +26,7 @@ type fakeCore struct {
 	refresh      string
 	orgs         []map[string]string
 	requests     []string
+	idle         bool
 }
 
 func (f *fakeCore) handler(t *testing.T) http.Handler {
@@ -104,7 +107,11 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					`{"seq":3,"type":"acp","run_id":"r1","event":{"from":"agent","message":{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","messageId":"a1","content":{"type":"text","text":"Hi Ada."}}}}}}`,
 					`{"seq":4,"type":"acp","run_id":"r1","event":{"from":"agent","message":{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}}}}}`,
 				} {
-					w.Write([]byte(e + "\n"))
+					var ev struct{ Seq int }
+					json.Unmarshal([]byte(e), &ev)
+					if after, _ := strconv.Atoi(r.URL.Query().Get("after")); ev.Seq > after {
+						w.Write([]byte(e + "\n"))
+					}
 				}
 			case "/api/v0/tasks":
 				if body["new"] == true {
@@ -114,6 +121,17 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(409, map[string]any{
 					"error": "existing", "message": "tasks already work on this branch",
 					"existing": []map[string]any{{"task_id": "t0", "title": "Earlier", "status": "idle", "repository": "acme/api", "branch": "feature/x"}},
+				})
+			case "/api/v0/tasks/t1":
+				run := map[string]any{"status": "running"}
+				if f.idle {
+					run["status"] = "completed"
+				}
+				reply(200, map[string]any{
+					"id": "t1", "title": "Bump deps", "status": "working", "runs": 1, "current_run": run,
+					"pending_messages": 0, "last_seq": 1,
+					"recent_runs": []map[string]any{{"id": "r1", "status": run["status"]}},
+					"messages":    []map[string]any{{"id": "m1", "from": "Bob", "via": "direct", "status": "inserted", "run_id": "r1", "body": "go left"}},
 				})
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
@@ -308,6 +326,38 @@ func TestANewConversationStreamsTheReplyAndStopsWhenTheRunEnds(t *testing.T) {
 	}
 	if strings.Join(types, ",") != "acp,acp,acp,acp" {
 		t.Fatalf("events: %v", types)
+	}
+}
+
+func TestWatchUntilIdleFollowsTheWorkInProgressFromNowOrReturnsAtOnce(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "tasks", "watch", "t1", "--until-idle")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	var seqs []any
+	for _, e := range lines(t, r.stdout) {
+		if e["event"] == "agent_event" {
+			seqs = append(seqs, e["seq"])
+		}
+	}
+	if fmt.Sprint(seqs) != "[2 3 4]" {
+		t.Fatalf("followed %v, want the events after last_seq up to the run's end", seqs)
+	}
+
+	f.idle = true
+	r = run(t, "tasks", "watch", "t1", "--until-idle")
+	if r.code != 0 || lines(t, r.stdout)[0]["event"] != "idle" {
+		t.Fatalf("idle: %d %s", r.code, r.stdout)
+	}
+
+	r = run(t, "tasks", "show", "t1")
+	msgs := lines(t, r.stdout)[0]["task"].(map[string]any)["messages"].([]any)
+	if m := msgs[0].(map[string]any); m["from"] != "Bob" || m["run_id"] != "r1" || m["status"] != "inserted" {
+		t.Fatalf("messages: %v", msgs)
 	}
 }
 

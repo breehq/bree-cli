@@ -70,6 +70,8 @@ bree tasks start acme/api --pr 42 "address the review comments"
 bree tasks list --repo acme/api --open
 bree tasks say <task id> "skip the flaky test"   # steers the work in progress
 bree tasks stop <task id>                        # stops it; the task stays open
+bree tasks watch <task id> --until-idle          # waits for its work in progress to end
+bree tasks show <task id>                        # its runs, and every message's fate
 ```
 
 `bree tasks start` won't start a task on a branch that tasks you can see
