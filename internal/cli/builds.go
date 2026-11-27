@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/benjaminwood/bree-cli/internal/api"
 	"github.com/benjaminwood/bree-cli/internal/clierr"
@@ -103,70 +103,35 @@ func problemText(p problem) string {
 	return p.Path + ": " + p.Message
 }
 
-func envBuildCmd(app *App) *cobra.Command {
-	var dir, repo, ref string
+func gitReposBuildCmd(app *App) *cobra.Command {
+	var ref, env string
 	cmd := &cobra.Command{
-		Use:   "build <name>",
-		Short: "Build an environment from the project's files as they are (owners only)",
-		Long: `Build an environment from .bree/environments/<name>.yml and the project's
-files as they are on disk, committed or not. Only files Bree doesn't have yet
-are uploaded. Steps whose inputs haven't changed are cached.
-
-When the build is ready, the environment's new workspaces start from it: its
-image, with its services running and its warm stage done.`,
-		Example: `  bree environments build demo
-  bree environments build api --dir ./services/api --json
-  bree environments build api --repo acme/api --ref main`,
+		Use:   "build <owner/name>",
+		Short: "Build an environment of a repository ahead of time (owners only)",
+		Long: `Build an environment the repository's .bree/ defines, at a branch or tag
+(the default branch when left out). Tasks build what they need when they
+start; building ahead of time makes their workspaces start sooner, and shows
+why a definition fails. Steps whose inputs haven't changed are cached.`,
+		Example: `  bree git repos build acme/api
+  bree git repos build acme/api --ref feature/x --environment web`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name := args[0]
-			if repo != "" {
-				c, err := app.orgClient(cmd.Context())
-				if err != nil {
-					return err
-				}
-				if !app.Out.JSON {
-					at := ref
-					if at == "" {
-						at = "its default branch"
-					}
-					app.Out.Printf("%s %s at %s\n", app.Out.Dim("source"), repo, at)
-				}
-				return app.followBuild(cmd.Context(), c, name, map[string]any{"repository": repo, "ref": ref})
-			}
-			if ref != "" {
-				return clierr.Usage("--ref needs --repo")
-			}
-			root, err := source.Root(dir)
-			if err != nil {
-				return clierr.New(clierr.ExitUsage, "no_project", "%s", err)
-			}
-			defs, err := source.Definitions(root)
-			if err != nil {
-				return err
-			}
-			if _, ok := defs[name]; !ok {
-				return clierr.New(clierr.ExitNotFound, "not_found", "no .bree/environments/%s.yml in %s", name, root)
-			}
 			c, err := app.orgClient(cmd.Context())
 			if err != nil {
 				return err
 			}
-			tree, stats, err := upload(cmd.Context(), c, root)
-			if err != nil {
-				return api.CLIError(err)
+			if !app.Out.JSON {
+				at := ref
+				if at == "" {
+					at = "its default branch"
+				}
+				app.Out.Printf("%s %s at %s\n", app.Out.Dim("source"), args[0], at)
 			}
-			if app.Out.JSON {
-				app.Out.Event("uploaded", map[string]any{"tree": tree, "files": stats.files, "uploaded": stats.uploaded, "bytes": stats.bytes})
-			} else {
-				app.Out.Printf("%s %d files, %d uploaded (%s)\n", app.Out.Dim("source"), stats.files, stats.uploaded, size(stats.bytes))
-			}
-			return app.followBuild(cmd.Context(), c, name, map[string]any{"tree": tree})
+			return app.followBuild(cmd.Context(), c, args[0], map[string]any{"repository": args[0], "ref": ref, "environment": env})
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "the project directory, or one inside it")
-	cmd.Flags().StringVar(&repo, "repo", "", "build from one of the organization's repositories instead (owner/name)")
-	cmd.Flags().StringVar(&ref, "ref", "", "with --repo, the branch or tag (default: the repository's default branch)")
+	cmd.Flags().StringVar(&ref, "ref", "", "the branch or tag (default: the repository's default branch)")
+	cmd.Flags().StringVar(&env, "environment", "", "the environment, when the repository defines several")
 	return cmd
 }
 
@@ -178,91 +143,6 @@ func withFollow(source map[string]any) map[string]any {
 		}
 	}
 	return body
-}
-
-type uploadStats struct {
-	files, uploaded int
-	bytes           int64
-}
-
-const uploadWorkers = 8
-
-func upload(ctx context.Context, c *api.Client, root string) (string, uploadStats, error) {
-	files, err := source.Files(root)
-	if err != nil {
-		return "", uploadStats{}, err
-	}
-	entries, err := source.Hash(root, files)
-	if err != nil {
-		return "", uploadStats{}, err
-	}
-	byHash := map[string]source.Entry{}
-	hashes := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if _, ok := byHash[e.Hash]; !ok {
-			byHash[e.Hash] = e
-			hashes = append(hashes, e.Hash)
-		}
-	}
-	stats := uploadStats{files: len(entries)}
-	var missing []string
-	for i := 0; i < len(hashes); i += 1000 {
-		var r struct {
-			Missing []string `json:"missing"`
-		}
-		if err := c.Post(ctx, "/sources/missing", map[string]any{"hashes": hashes[i:min(i+1000, len(hashes))]}, &r); err != nil {
-			return "", stats, err
-		}
-		missing = append(missing, r.Missing...)
-	}
-
-	work := make(chan string)
-	errs := make(chan error, uploadWorkers)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for range uploadWorkers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for h := range work {
-				data, err := source.Read(root, byHash[h])
-				if err == nil {
-					err = c.Put(ctx, "/sources/blobs/"+h, api.Raw(data), nil)
-				}
-				if err != nil {
-					errs <- fmt.Errorf("uploading %s: %w", byHash[h].Path, err)
-					return
-				}
-				mu.Lock()
-				stats.uploaded++
-				stats.bytes += int64(len(data))
-				mu.Unlock()
-			}
-		}()
-	}
-	go func() {
-		defer close(work)
-		for _, h := range missing {
-			select {
-			case work <- h:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	wg.Wait()
-	close(errs)
-	if err := <-errs; err != nil {
-		return "", stats, err
-	}
-
-	var r struct {
-		Tree string `json:"tree"`
-	}
-	if err := c.Post(ctx, "/sources/trees", map[string]any{"entries": entries}, &r); err != nil {
-		return "", stats, err
-	}
-	return r.Tree, stats, nil
 }
 
 type buildEvent struct {
@@ -277,10 +157,10 @@ type buildEvent struct {
 	Build    json.RawMessage `json:"build"`
 }
 
-func (a *App) followBuild(ctx context.Context, c *api.Client, name string, source map[string]any) error {
+func (a *App) followBuild(ctx context.Context, c *api.Client, repo string, source map[string]any) error {
 	var failed string
 	done := false
-	err := c.PostStream(ctx, "/environments/"+name+"/builds", withFollow(source), func(line json.RawMessage) bool {
+	err := c.PostStream(ctx, "/git/repositories/builds", withFollow(source), func(line json.RawMessage) bool {
 		var e buildEvent
 		if json.Unmarshal(line, &e) != nil {
 			return false
@@ -308,7 +188,7 @@ func (a *App) followBuild(ctx context.Context, c *api.Client, name string, sourc
 	case failed != "":
 		return clierr.New(clierr.ExitFailed, "build_failed", "the build failed: %s", failed)
 	case !done:
-		return clierr.New(clierr.ExitRetryable, "disconnected", "lost the build's events; it may still be running: bree environments builds %s", name)
+		return clierr.New(clierr.ExitRetryable, "disconnected", "lost the build's events; it may still be running: bree git repos builds %s", repo)
 	}
 	return nil
 }
@@ -368,20 +248,23 @@ func size(n int64) string {
 }
 
 type build struct {
-	ID         string         `json:"id"`
-	Status     string         `json:"status"`
-	Tree       string         `json:"tree"`
-	Steps      map[string]any `json:"steps"`
-	WarmTag    string         `json:"warm_tag"`
-	Error      string         `json:"error"`
-	InsertedAt string         `json:"inserted_at"`
-	FinishedAt string         `json:"finished_at"`
+	ID          string         `json:"id"`
+	Environment string         `json:"environment"`
+	Ref         string         `json:"ref"`
+	Commit      string         `json:"commit"`
+	Status      string         `json:"status"`
+	Tree        string         `json:"tree"`
+	Steps       map[string]any `json:"steps"`
+	WarmTag     string         `json:"warm_tag"`
+	Error       string         `json:"error"`
+	InsertedAt  string         `json:"inserted_at"`
+	FinishedAt  string         `json:"finished_at"`
 }
 
-func envBuildsCmd(app *App) *cobra.Command {
+func gitReposBuildsCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "builds <name>",
-		Short: "List an environment's recent builds",
+		Use:   "builds <owner/name>",
+		Short: "List a repository's recent environment builds",
 		Args:  usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -391,7 +274,7 @@ func envBuildsCmd(app *App) *cobra.Command {
 			var r struct {
 				Builds []build `json:"builds"`
 			}
-			if err := c.Get(cmd.Context(), "/environments/"+args[0]+"/builds", &r); err != nil {
+			if err := c.Get(cmd.Context(), "/git/repositories/builds?repository="+url.QueryEscape(args[0]), &r); err != nil {
 				return api.CLIError(err)
 			}
 			if app.Out.JSON {
@@ -399,7 +282,7 @@ func envBuildsCmd(app *App) *cobra.Command {
 				return nil
 			}
 			if len(r.Builds) == 0 {
-				app.Out.Printf("No builds. Build it: bree environments build %s\n", args[0])
+				app.Out.Printf("No builds yet. Build one: bree git repos build %s\n", args[0])
 				return nil
 			}
 			rows := make([][]string, len(r.Builds))
@@ -408,11 +291,22 @@ func envBuildsCmd(app *App) *cobra.Command {
 				if b.Error != "" {
 					status += ": " + strings.SplitN(b.Error, "\n", 2)[0]
 				}
-				rows[i] = []string{b.ID, b.InsertedAt, status}
+				rows[i] = []string{b.ID, b.Environment, shortRef(b.Ref), short(b.Commit), b.InsertedAt, status}
 			}
-			sort.SliceStable(rows, func(i, j int) bool { return rows[i][1] > rows[j][1] })
-			app.Out.Table([]string{"build", "started", "status"}, rows)
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i][4] > rows[j][4] })
+			app.Out.Table([]string{"build", "environment", "ref", "commit", "started", "status"}, rows)
 			return nil
 		},
 	}
+}
+
+func shortRef(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/tags/")
+}
+
+func short(commit string) string {
+	if len(commit) > 12 {
+		return commit[:12]
+	}
+	return commit
 }

@@ -16,9 +16,8 @@ type orgStatus struct {
 		Template string `json:"template"`
 		Error    string `json:"error"`
 	} `json:"runtime"`
-	Models       []model       `json:"models"`
-	Environments []environment `json:"environments"`
-	Ready        bool          `json:"ready"`
+	Models []model `json:"models"`
+	Ready  bool    `json:"ready"`
 }
 
 func orgsShowCmd(app *App) *cobra.Command {
@@ -91,16 +90,6 @@ func printOrg(app *App, s *orgStatus) {
 			label = ""
 		}
 		app.Out.Printf("%-10s %s (%s)\n", label, m.Provider, kindLabel(m.Kind))
-	}
-	if len(s.Environments) == 0 {
-		app.Out.Println("Envs       none")
-	}
-	for i, e := range s.Environments {
-		label := "Envs"
-		if i > 0 {
-			label = ""
-		}
-		app.Out.Printf("%-10s %s (%s)\n", label, e.Name, envStatus(e))
 	}
 	switch {
 	case s.Ready:

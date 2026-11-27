@@ -187,7 +187,7 @@ func gitReposCmd(app *App) *cobra.Command {
 			app.Out.Printf("✓ added %s (default branch %s)\n", app.Out.Bold(r.Repository.Path), r.Repository.DefaultBranch)
 			return nil
 		},
-	}, gitReposSetCmd(app))
+	}, gitReposSetCmd(app), gitReposBuildCmd(app), gitReposBuildsCmd(app))
 	return cmd
 }
 

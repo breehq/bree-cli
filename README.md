@@ -33,19 +33,18 @@ bree auth signup --server https://bree.example.com
 bree invites accept
 ```
 
-A new organization has one environment, `default`: the kind of workspace Bree's
-tasks run in. Add more with `bree environments create <name>`.
-
-An environment can be built from a definition in your project's
-`.bree/environments/<name>.yml`, from the files on disk, committed or not:
+Bree's tasks work in the organization's repositories. A repository defines the
+workspace its tasks run in, in `.bree/environments/<name>.yml`; one without
+definitions gets a generic workspace. Check definitions before you push them,
+and build one ahead of time if you like:
 
 ```bash
 bree environments validate
-bree environments build <name>   # uploads only what's new, then streams the build
+bree git repos build acme/api    # streams the build; tasks would build it anyway
 ```
 
-When it's ready, tasks in that environment start with its services running
-and its warm stage done, for example a seeded database.
+Tasks then start with the environment's services running and its warm stage
+done, for example a seeded database.
 
 Give the organization model access, and wait for it to be ready:
 

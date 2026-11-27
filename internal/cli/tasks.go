@@ -16,9 +16,15 @@ type task struct {
 	Status         string `json:"status"`
 	ConversationID string `json:"conversation_id"`
 	Sandbox        string `json:"sandbox"`
+	Repository     string `json:"repository"`
 	Environment    string `json:"environment"`
-	Turns          int    `json:"turns"`
-	LatestOutput   string `json:"latest_output"`
+	Branch         string `json:"branch"`
+	PullRequest    *struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+	} `json:"pull_request"`
+	Turns        int    `json:"turns"`
+	LatestOutput string `json:"latest_output"`
 }
 
 func tasksCmd(app *App) *cobra.Command {
@@ -53,9 +59,18 @@ func tasksShowCmd(app *App) *cobra.Command {
 			}
 			app.Out.Printf("%s %s\n", app.Out.Bold(t.Title), app.Out.Dim(t.ID))
 			app.Out.Printf("Status     %s (%s)\n", t.Status, plural(t.Turns, "turn", "turns"))
-			if t.Environment != "" {
-				app.Out.Printf("Env        %s\n", t.Environment)
+			app.Out.Printf("Repository %s\n", t.Repository)
+			if t.Branch != "" {
+				app.Out.Printf("Branch     %s\n", t.Branch)
 			}
+			if t.PullRequest != nil {
+				app.Out.Printf("PR         #%d %s\n", t.PullRequest.Number, t.PullRequest.URL)
+			}
+			env := t.Environment
+			if env == "" {
+				env = "generic"
+			}
+			app.Out.Printf("Env        %s\n", env)
 			if t.LatestOutput != "" {
 				app.Out.Printf("\n%s\n", strings.TrimSpace(t.LatestOutput))
 			}
