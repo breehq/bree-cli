@@ -112,6 +112,17 @@ ADRs 0016 and 0019 in the home repo: environments are defined in a repository's 
 | B3 | **A build streams its events** as it runs: steps (running, cached, done, failed), logs, the warm stage, then the build. With `--json` they're NDJSON events named `build.<event>`. | Built |
 | B4 | **Following a build is separate from starting it.** A dropped connection doesn't stop the build; `bree git repos builds <repo>` shows it, and a command to reattach to its events comes with the core's support for it. | Partly built: listing; reattaching not yet |
 
+## Tasks
+
+ADRs 0019 and 0020 in the home repo: a task works in one repository, and people and their own agents start and steer tasks directly. An agent using the CLI is the person who signed it in.
+
+| # | Decision | Status |
+|---|---|---|
+| T1 | **`bree tasks start <repo> <instructions>`** starts a task without a conversation: `--base` or `--pr` for where, `--environment` when the repository defines several. | Built |
+| T2 | **Existing work comes first.** When tasks the person can see already work on the branch, `start` lists them and exits 7; `--new` starts one anyway. | Built |
+| T3 | **Commands that send work wait for it.** `start` and `say` follow the task until the run that took the message in ends, exiting non-zero if the message didn't reach the agent or the run failed. `--no-wait` returns at once. | Built |
+| T4 | **Steering is a message.** `say` reaches the agent while it works; `stop` ends the work in progress and keeps the task, `cancel` closes it. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |

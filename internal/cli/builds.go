@@ -237,16 +237,6 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-func size(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
-}
-
 type build struct {
 	ID          string         `json:"id"`
 	Environment string         `json:"environment"`
