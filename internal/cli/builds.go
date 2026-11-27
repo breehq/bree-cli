@@ -104,7 +104,7 @@ func problemText(p problem) string {
 }
 
 func envBuildCmd(app *App) *cobra.Command {
-	var dir string
+	var dir, repo, ref string
 	cmd := &cobra.Command{
 		Use:   "build <name>",
 		Short: "Build an environment from the project's files as they are (owners only)",
@@ -115,10 +115,28 @@ are uploaded. Steps whose inputs haven't changed are cached.
 When the build is ready, the environment's new workspaces start from it: its
 image, with its services running and its warm stage done.`,
 		Example: `  bree environments build demo
-  bree environments build api --dir ./services/api --json`,
+  bree environments build api --dir ./services/api --json
+  bree environments build api --repo acme/api --ref main`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
+			if repo != "" {
+				c, err := app.orgClient(cmd.Context())
+				if err != nil {
+					return err
+				}
+				if !app.Out.JSON {
+					at := ref
+					if at == "" {
+						at = "its default branch"
+					}
+					app.Out.Printf("%s %s at %s\n", app.Out.Dim("source"), repo, at)
+				}
+				return app.followBuild(cmd.Context(), c, name, map[string]any{"repository": repo, "ref": ref})
+			}
+			if ref != "" {
+				return clierr.Usage("--ref needs --repo")
+			}
 			root, err := source.Root(dir)
 			if err != nil {
 				return clierr.New(clierr.ExitUsage, "no_project", "%s", err)
@@ -143,11 +161,23 @@ image, with its services running and its warm stage done.`,
 			} else {
 				app.Out.Printf("%s %d files, %d uploaded (%s)\n", app.Out.Dim("source"), stats.files, stats.uploaded, size(stats.bytes))
 			}
-			return app.followBuild(cmd.Context(), c, name, tree)
+			return app.followBuild(cmd.Context(), c, name, map[string]any{"tree": tree})
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", ".", "the project directory, or one inside it")
+	cmd.Flags().StringVar(&repo, "repo", "", "build from one of the organization's repositories instead (owner/name)")
+	cmd.Flags().StringVar(&ref, "ref", "", "with --repo, the branch or tag (default: the repository's default branch)")
 	return cmd
+}
+
+func withFollow(source map[string]any) map[string]any {
+	body := map[string]any{"follow": true}
+	for k, v := range source {
+		if v != "" {
+			body[k] = v
+		}
+	}
+	return body
 }
 
 type uploadStats struct {
@@ -247,10 +277,10 @@ type buildEvent struct {
 	Build    json.RawMessage `json:"build"`
 }
 
-func (a *App) followBuild(ctx context.Context, c *api.Client, name, tree string) error {
+func (a *App) followBuild(ctx context.Context, c *api.Client, name string, source map[string]any) error {
 	var failed string
 	done := false
-	err := c.PostStream(ctx, "/environments/"+name+"/builds", map[string]any{"tree": tree, "follow": true}, func(line json.RawMessage) bool {
+	err := c.PostStream(ctx, "/environments/"+name+"/builds", withFollow(source), func(line json.RawMessage) bool {
 		var e buildEvent
 		if json.Unmarshal(line, &e) != nil {
 			return false

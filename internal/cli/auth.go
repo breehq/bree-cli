@@ -24,6 +24,7 @@ func authCmd(app *App) *cobra.Command {
 		statusCmd(app),
 		logoutCmd(app),
 		sessionsCmd(app),
+		authLinkCmd(app),
 	)
 	return cmd
 }

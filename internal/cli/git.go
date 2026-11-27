@@ -1,0 +1,190 @@
+package cli
+
+import (
+	"net/url"
+	"strings"
+
+	"github.com/benjaminwood/bree-cli/internal/api"
+	"github.com/benjaminwood/bree-cli/internal/browser"
+	"github.com/spf13/cobra"
+)
+
+type connection struct {
+	ID         string `json:"id"`
+	Provider   string `json:"provider"`
+	Host       string `json:"host"`
+	ExternalID string `json:"external_id"`
+	Account    string `json:"account"`
+}
+
+type repository struct {
+	ID            string `json:"id"`
+	Provider      string `json:"provider"`
+	Host          string `json:"host"`
+	Path          string `json:"path"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+func authLinkCmd(app *App) *cobra.Command {
+	var noBrowser bool
+	cmd := &cobra.Command{
+		Use:   "link <provider>",
+		Short: "Link your account at a git provider, so Bree can act as you there",
+		Long: `Link your account at a git provider, such as GitHub, in your browser. Work
+you ask Bree to do there is done as you: your commits, your pushes, your pull
+requests. Without a link, that work fails rather than being done as Bree.`,
+		Example: `  bree auth link github`,
+		Args:    usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, p, err := app.profile()
+			if err != nil {
+				return err
+			}
+			link := strings.TrimRight(p.Server, "/") + "/link/" + url.PathEscape(args[0])
+			opened := false
+			if !noBrowser && browser.Disabled() == "" {
+				opened = browser.Open(link)
+			}
+			if app.Out.JSON {
+				app.Out.Event("link", map[string]any{"url": link, "browser_opened": opened})
+				return nil
+			}
+			app.Out.Printf("Link your %s account: %s\n", args[0], link)
+			if opened {
+				app.Out.Note("%s", app.Out.Dim("Opened it in your browser."))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "don't open a browser; print the link")
+	return cmd
+}
+
+func gitCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "git", Short: "Your organization's git providers and repositories"}
+	cmd.AddCommand(gitConnectCmd(app), gitConnectionsCmd(app), gitReposCmd(app))
+	return cmd
+}
+
+func gitConnectCmd(app *App) *cobra.Command {
+	var id string
+	cmd := &cobra.Command{
+		Use:   "connect <provider>",
+		Short: "Connect an account where Bree's app is installed (owners only)",
+		Long: `Connect an account or group at a git provider to the organization: on
+GitHub, an installation of the install's app. You can connect only what the
+provider says you have access to, so link your account first: bree auth link.`,
+		Example: `  bree git connect github
+  bree git connect github --id 12345678`,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			body := map[string]any{}
+			if id != "" {
+				body["external_id"] = id
+			}
+			var r struct {
+				Connection connection `json:"connection"`
+			}
+			if err := c.Post(cmd.Context(), "/git/connections/"+url.PathEscape(args[0]), body, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("connection", r.Connection, nil)
+				return nil
+			}
+			app.Out.Printf("✓ connected %s at %s\n", app.Out.Bold(r.Connection.Account), r.Connection.Host)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&id, "id", "", "the provider's id for the account (on GitHub, the installation id)")
+	return cmd
+}
+
+func gitConnectionsCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "connections",
+		Short: "List the organization's connections",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Connections []connection `json:"connections"`
+			}
+			if err := c.Get(cmd.Context(), "/git/connections", &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("connections", r.Connections, nil)
+				return nil
+			}
+			rows := make([][]string, len(r.Connections))
+			for i, x := range r.Connections {
+				rows[i] = []string{x.Account, x.Provider, x.Host, x.ExternalID}
+			}
+			app.Out.Table([]string{"account", "provider", "host", "id"}, rows)
+			return nil
+		},
+	}
+}
+
+func gitReposCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "repos", Short: "The repositories Bree works in"}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "list",
+		Short: "List the organization's repositories",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Repositories []repository `json:"repositories"`
+			}
+			if err := c.Get(cmd.Context(), "/git/repositories", &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("repositories", r.Repositories, nil)
+				return nil
+			}
+			rows := make([][]string, len(r.Repositories))
+			for i, x := range r.Repositories {
+				rows[i] = []string{x.Path, x.Host, x.DefaultBranch}
+			}
+			app.Out.Table([]string{"repository", "host", "default branch"}, rows)
+			return nil
+		},
+	}, &cobra.Command{
+		Use:     "add <owner/name>",
+		Short:   "Add a repository a connection can reach (owners only)",
+		Example: "  bree git repos add acme/api\n  bree git repos add github.com/acme/api",
+		Args:    usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Repository repository `json:"repository"`
+			}
+			if err := c.Post(cmd.Context(), "/git/repositories", map[string]any{"path": args[0]}, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("repository", r.Repository, nil)
+				return nil
+			}
+			app.Out.Printf("✓ added %s (default branch %s)\n", app.Out.Bold(r.Repository.Path), r.Repository.DefaultBranch)
+			return nil
+		},
+	})
+	return cmd
+}
