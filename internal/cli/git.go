@@ -6,6 +6,7 @@ import (
 
 	"github.com/benjaminwood/bree-cli/internal/api"
 	"github.com/benjaminwood/bree-cli/internal/browser"
+	"github.com/benjaminwood/bree-cli/internal/clierr"
 	"github.com/spf13/cobra"
 )
 
@@ -18,11 +19,12 @@ type connection struct {
 }
 
 type repository struct {
-	ID            string `json:"id"`
-	Provider      string `json:"provider"`
-	Host          string `json:"host"`
-	Path          string `json:"path"`
-	DefaultBranch string `json:"default_branch"`
+	ID            string   `json:"id"`
+	Provider      string   `json:"provider"`
+	Host          string   `json:"host"`
+	Path          string   `json:"path"`
+	DefaultBranch string   `json:"default_branch"`
+	PushBranches  []string `json:"push_branches"`
 }
 
 func authLinkCmd(app *App) *cobra.Command {
@@ -157,9 +159,9 @@ func gitReposCmd(app *App) *cobra.Command {
 			}
 			rows := make([][]string, len(r.Repositories))
 			for i, x := range r.Repositories {
-				rows[i] = []string{x.Path, x.Host, x.DefaultBranch}
+				rows[i] = []string{x.Path, x.Host, x.DefaultBranch, strings.Join(x.PushBranches, " ")}
 			}
-			app.Out.Table([]string{"repository", "host", "default branch"}, rows)
+			app.Out.Table([]string{"repository", "host", "default branch", "bree may push"}, rows)
 			return nil
 		},
 	}, &cobra.Command{
@@ -185,6 +187,43 @@ func gitReposCmd(app *App) *cobra.Command {
 			app.Out.Printf("✓ added %s (default branch %s)\n", app.Out.Bold(r.Repository.Path), r.Repository.DefaultBranch)
 			return nil
 		},
-	})
+	}, gitReposSetCmd(app))
+	return cmd
+}
+
+func gitReposSetCmd(app *App) *cobra.Command {
+	var push []string
+	cmd := &cobra.Command{
+		Use:   "set <owner/name> --push-branches <pattern>...",
+		Short: "Set which branches Bree may push to in a repository (owners only)",
+		Long: `Set which branches Bree may push to. Patterns use * for anything, so * allows
+every branch and bree/* only branches Bree names. New repositories allow bree/*.
+Bree never deletes branches, whatever the patterns.`,
+		Example: `  bree git repos set acme/api --push-branches '*'
+  bree git repos set acme/api --push-branches 'bree/*' --push-branches 'feature/*'`,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(push) == 0 {
+				return clierr.Usage("--push-branches is required")
+			}
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Repository repository `json:"repository"`
+			}
+			if err := c.Patch(cmd.Context(), "/git/repositories", map[string]any{"path": args[0], "push_branches": push}, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("repository", r.Repository, nil)
+				return nil
+			}
+			app.Out.Printf("✓ Bree may push to %s in %s\n", strings.Join(r.Repository.PushBranches, ", "), app.Out.Bold(r.Repository.Path))
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&push, "push-branches", nil, "branch patterns Bree may push to (repeat or comma-separate)")
 	return cmd
 }

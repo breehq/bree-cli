@@ -87,3 +87,8 @@ func (c *Client) postStreamOnce(ctx context.Context, path string, body any, fn f
 	}
 	return resp.StatusCode, ctx.Err()
 }
+
+// Patch sends body as JSON with PATCH.
+func (c *Client) Patch(ctx context.Context, path string, body, out any) error {
+	return c.Do(ctx, http.MethodPatch, path, body, out)
+}
