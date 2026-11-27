@@ -62,6 +62,20 @@ bree tasks watch <task id>       # follow the work she hands off
 bree tasks say <task id> "use the latest minor versions only"
 ```
 
+Or start tasks yourself, or from your own agent, without a conversation. Each
+waits until the task agent's work ends; `--no-wait` returns at once:
+
+```bash
+bree tasks start acme/api --pr 42 "address the review comments"
+bree tasks list --repo acme/api --open
+bree tasks say <task id> "skip the flaky test"   # steers the work in progress
+bree tasks stop <task id>                        # stops it; the task stays open
+```
+
+`bree tasks start` won't start a task on a branch that tasks you can see
+already work on: it lists them (exit 7) so you can continue one, or start
+anyway with `--new`.
+
 Signing in opens a browser where you approve the CLI. With no display (SSH, CI,
 containers) it prints the link instead. Add `--json` to any command for
 machine-readable output; sign-in then streams `authorize` and `logged_in` events.

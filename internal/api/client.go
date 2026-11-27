@@ -44,6 +44,8 @@ type Error struct {
 	Code       string        `json:"error"`
 	Message    string        `json:"message"`
 	RetryAfter time.Duration `json:"-"`
+	// Body is the whole reply, for errors that carry more than a message.
+	Body json.RawMessage `json:"-"`
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -74,11 +76,11 @@ func (c *Client) Delete(ctx context.Context, path string, out any) error {
 
 // Event is one line of an agent's event stream.
 type Event struct {
-	Seq    int64           `json:"seq"`
-	Type   string          `json:"type"`
-	TurnID string          `json:"turn_id"`
-	At     string          `json:"at"`
-	Event  json.RawMessage `json:"event"`
+	Seq   int64           `json:"seq"`
+	Type  string          `json:"type"`
+	RunID string          `json:"run_id"`
+	At    string          `json:"at"`
+	Event json.RawMessage `json:"event"`
 }
 
 // Stream long-polls an NDJSON event endpoint once: events after `after`, then
@@ -125,7 +127,7 @@ func (c *Client) streamOnce(ctx context.Context, path string, after int64, wait 
 	}
 	if resp.StatusCode >= 400 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-		e := &Error{Status: resp.StatusCode}
+		e := &Error{Status: resp.StatusCode, Body: data}
 		if json.Unmarshal(data, e) != nil || e.Code == "" {
 			e.Code, e.Message = "http_"+strconv.Itoa(resp.StatusCode), http.StatusText(resp.StatusCode)
 		}
@@ -219,7 +221,7 @@ func (c *Client) once(ctx context.Context, method, path string, body, out any) (
 		return resp.StatusCode, &transportError{err}
 	}
 	if resp.StatusCode >= 400 {
-		e := &Error{Status: resp.StatusCode}
+		e := &Error{Status: resp.StatusCode, Body: data}
 		if json.Unmarshal(data, e) != nil || e.Code == "" {
 			e.Code, e.Message = "http_"+strconv.Itoa(resp.StatusCode), strings.TrimSpace(string(data))
 		}

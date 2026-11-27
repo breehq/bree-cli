@@ -95,16 +95,26 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 			case "/api/v0/conversations":
 				reply(201, map[string]any{"id": "c1", "front_agent": map[string]any{"status": "pending", "last_seq": 0}})
 			case "/api/v0/conversations/c1/messages":
-				reply(202, map[string]any{"message": map[string]string{"id": "m1"}, "turn": map[string]string{"id": "t1"}})
-			case "/api/v0/conversations/c1/events":
+				reply(202, map[string]any{"message": map[string]string{"id": "m1"}})
+			case "/api/v0/conversations/c1/events", "/api/v0/tasks/t1/events":
 				w.Header().Set("Content-Type", "application/x-ndjson")
 				for _, e := range []string{
-					`{"seq":1,"type":"turn_started","turn_id":"t1","event":{"principal":{"display_name":"Ada"},"prompt":[{"text":"From Ada:\n\nhello"}]}}`,
-					`{"seq":2,"type":"acp_update","turn_id":"t1","event":{"acp":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi Ada."}}}}}`,
-					`{"seq":3,"type":"turn_completed","turn_id":"t1","event":{"stop_reason":"end_turn"}}`,
+					`{"seq":1,"type":"acp","event":{"from":"client","message":{"jsonrpc":"2.0","id":"m1","method":"session/prompt","params":{"prompt":[{"type":"text","text":"From Ada:\n\nhello"}]}}}}`,
+					`{"seq":2,"type":"acp","run_id":"r1","event":{"from":"agent","message":{"jsonrpc":"2.0","id":"m1","result":{"messageId":"u1"}}}}`,
+					`{"seq":3,"type":"acp","run_id":"r1","event":{"from":"agent","message":{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","messageId":"a1","content":{"type":"text","text":"Hi Ada."}}}}}}`,
+					`{"seq":4,"type":"acp","run_id":"r1","event":{"from":"agent","message":{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}}}}}`,
 				} {
 					w.Write([]byte(e + "\n"))
 				}
+			case "/api/v0/tasks":
+				if body["new"] == true {
+					reply(201, map[string]any{"id": "t1", "title": body["title"], "status": "working", "message_id": "m1"})
+					return
+				}
+				reply(409, map[string]any{
+					"error": "existing", "message": "tasks already work on this branch",
+					"existing": []map[string]any{{"task_id": "t0", "title": "Earlier", "status": "idle", "repository": "acme/api", "branch": "feature/x"}},
+				})
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
 					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
@@ -281,7 +291,7 @@ func TestModelCredentialsComeFromStdinAndNeverEcho(t *testing.T) {
 	}
 }
 
-func TestANewConversationStreamsTheReplyAndStopsAtTheTurnsEnd(t *testing.T) {
+func TestANewConversationStreamsTheReplyAndStopsWhenTheRunEnds(t *testing.T) {
 	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
 	srv := setup(t, f)
 	run(t, "auth", "login", "--server", srv.URL)
@@ -296,8 +306,30 @@ func TestANewConversationStreamsTheReplyAndStopsAtTheTurnsEnd(t *testing.T) {
 			types = append(types, e["type"].(string))
 		}
 	}
-	if strings.Join(types, ",") != "turn_started,acp_update,turn_completed" {
+	if strings.Join(types, ",") != "acp,acp,acp,acp" {
 		t.Fatalf("events: %v", types)
+	}
+}
+
+func TestStartingATaskOnABranchWithTasksListsThemUnlessNew(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "tasks", "start", "acme/api", "--base", "feature/x", "fix", "the", "build")
+	if r.code != clierr.ExitPending {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if got := lines(t, r.stdout)[0]["existing"].([]any)[0].(map[string]any)["task_id"]; got != "t0" {
+		t.Fatalf("existing: %v", r.stdout)
+	}
+
+	r = run(t, "tasks", "start", "acme/api", "--base", "feature/x", "--new", "fix", "the", "build")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if !strings.Contains(r.stdout, `"title":"fix the build"`) || !strings.Contains(r.stdout, `"stopReason":"end_turn"`) {
+		t.Fatalf("output: %s", r.stdout)
 	}
 }
 

@@ -25,9 +25,6 @@ type sent struct {
 	Message struct {
 		ID string `json:"id"`
 	} `json:"message"`
-	Turn struct {
-		ID string `json:"id"`
-	} `json:"turn"`
 }
 
 func conversationsCmd(app *App) *cobra.Command {
@@ -214,7 +211,7 @@ func convWatchCmd(app *App) *cobra.Command {
 }
 
 // say posts a message to base (a conversation or a task) and, unless told not
-// to, follows the agent's events from after until the message's turn ends.
+// to, follows the agent's events from after until the run that took the message in ends.
 func (a *App) say(ctx context.Context, c *api.Client, base string, after int64, text string, noWait bool) error {
 	var r sent
 	if err := c.Post(ctx, base+"/messages", map[string]string{"body": text}, &r); err != nil {
@@ -222,16 +219,16 @@ func (a *App) say(ctx context.Context, c *api.Client, base string, after int64, 
 	}
 	if noWait {
 		if a.Out.JSON {
-			a.Out.Object("turn", map[string]string{"id": r.Turn.ID, "message_id": r.Message.ID}, map[string]any{"result": "queued"})
+			a.Out.Object("message", map[string]string{"id": r.Message.ID}, map[string]any{"result": "sent"})
 		} else {
 			a.Out.Printf("Sent. Follow it with: bree %s watch %s\n", strings.Split(strings.TrimPrefix(base, "/"), "/")[0], strings.Split(base, "/")[2])
 		}
 		return nil
 	}
 	if a.Out.JSON {
-		a.Out.Event("sent", map[string]any{"turn_id": r.Turn.ID, "message_id": r.Message.ID})
+		a.Out.Event("sent", map[string]any{"message_id": r.Message.ID})
 	}
-	return a.follow(ctx, c, base+"/events", after, r.Turn.ID)
+	return a.follow(ctx, c, base+"/events", after, r.Message.ID)
 }
 
 func (a *App) messageText(args []string) (string, error) {

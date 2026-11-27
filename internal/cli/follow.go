@@ -11,28 +11,39 @@ import (
 	"github.com/benjaminwood/bree-cli/internal/clierr"
 )
 
-// follow streams an agent's events from after. With a turn, it returns when
-// that turn ends, failing if the turn failed; without one, it runs until
-// interrupted.
-func (a *App) follow(ctx context.Context, c *api.Client, path string, after int64, turn string) error {
-	var failed string
+// follow streams an agent's events from after. With a message, it returns
+// when the run that took the message in ends, failing if the message didn't
+// reach the agent or the run failed; without one, it runs until interrupted.
+func (a *App) follow(ctx context.Context, c *api.Client, path string, after int64, message string) error {
+	var run, failed string
 	misses := 0
 	for {
 		last, stopped, err := c.Stream(ctx, path, after, 25, func(e api.Event) bool {
-			if turn == "" || e.TurnID == turn {
-				a.render(e)
+			a.render(e)
+			if message == "" {
+				return false
 			}
-			if turn != "" && e.TurnID == turn && (e.Type == "turn_completed" || e.Type == "turn_failed") {
-				if e.Type == "turn_failed" {
-					failed = field(e.Event, "error")
+			entry := parse(e)
+			if run == "" && entry.answers(message) {
+				if entry.Message.Error != nil {
+					failed = entry.Message.Error.Message
+					return true
 				}
-				return true
+				run = e.RunID
+			}
+			if run != "" && e.RunID == run {
+				if reason, ok := entry.runEnd(); ok {
+					if reason == "error" {
+						failed = "the agent stopped with an error"
+					}
+					return true
+				}
 			}
 			return false
 		})
 		switch {
 		case stopped && failed != "":
-			return clierr.New(clierr.ExitFailed, "turn_failed", "the turn failed: %s", failed)
+			return clierr.New(clierr.ExitFailed, "run_failed", "%s", failed)
 		case stopped:
 			return nil
 		case ctx.Err() != nil:
@@ -57,54 +68,100 @@ func (a *App) follow(ctx context.Context, c *api.Client, path string, after int6
 	}
 }
 
+// entry is a line of the runner's log: an ACP message on the wire, or the runner's own event (ADR 0020).
+type entry struct {
+	From    string `json:"from"`
+	Message struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Params struct {
+			Title  string `json:"title"`
+			Prompt []struct {
+				Text string `json:"text"`
+			} `json:"prompt"`
+			Update struct {
+				Kind       string `json:"sessionUpdate"`
+				Title      string `json:"title"`
+				State      string `json:"state"`
+				StopReason string `json:"stopReason"`
+				Content    struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"update"`
+		} `json:"params"`
+	} `json:"message"`
+	Resumed bool `json:"resumed"`
+}
+
+func parse(e api.Event) entry {
+	var en entry
+	json.Unmarshal(e.Event, &en)
+	return en
+}
+
+// answers reports whether this is the agent's answer to the prompt the core sent for message.
+func (en entry) answers(message string) bool {
+	var id string
+	return en.Message.Method == "" && json.Unmarshal(en.Message.ID, &id) == nil && id == message
+}
+
+// runEnd reports the stop reason when this is the end of a run: idle, with a reason.
+func (en entry) runEnd() (string, bool) {
+	u := en.Message.Params.Update
+	if en.Message.Method == "session/update" && u.Kind == "state_update" && u.State == "idle" && u.StopReason != "" {
+		return u.StopReason, true
+	}
+	return "", false
+}
+
 // render prints an event: as NDJSON for programs, as a readable transcript for people.
 func (a *App) render(e api.Event) {
 	if a.Out.JSON {
 		var data any
 		json.Unmarshal(e.Event, &data)
-		a.Out.Event("agent_event", map[string]any{"seq": e.Seq, "type": e.Type, "turn_id": e.TurnID, "at": e.At, "data": data})
+		a.Out.Event("agent_event", map[string]any{"seq": e.Seq, "type": e.Type, "run_id": e.RunID, "at": e.At, "data": data})
 		return
 	}
-	switch e.Type {
-	case "turn_started":
-		var s struct {
-			Principal struct {
-				DisplayName string `json:"display_name"`
-			} `json:"principal"`
-			Prompt []struct {
-				Text string `json:"text"`
-			} `json:"prompt"`
-		}
-		json.Unmarshal(e.Event, &s)
+	en := parse(e)
+	switch {
+	case e.Type == "harness_started" && en.Resumed:
+		a.Out.Printf("%s\n", a.Out.Dim("── resumed"))
+	case e.Type != "acp":
+	case en.From == "client" && en.Message.Method == "session/prompt":
 		text := ""
-		if len(s.Prompt) > 0 {
-			text = s.Prompt[0].Text
+		if len(en.Message.Params.Prompt) > 0 {
+			text = en.Message.Params.Prompt[0].Text
 		}
-		a.Out.Printf("%s\n", a.Out.Dim("── "+s.Principal.DisplayName+": "+summary(text)))
-	case "acp_update":
-		var u struct {
-			ACP struct {
-				Update struct {
-					Kind    string `json:"sessionUpdate"`
-					Title   string `json:"title"`
-					Content struct {
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"update"`
-			} `json:"acp"`
-		}
-		json.Unmarshal(e.Event, &u)
-		switch u.ACP.Update.Kind {
+		a.Out.Printf("%s\n", a.Out.Dim("── "+sender(text)+summary(text)))
+	case en.Message.Method == "session/request_permission":
+		a.Out.Printf("\n%s\n", a.Out.Dim("? "+en.Message.Params.Title))
+	case en.Message.Method == "session/update":
+		u := en.Message.Params.Update
+		switch u.Kind {
 		case "agent_message_chunk":
-			a.Out.Printf("%s", u.ACP.Update.Content.Text)
-		case "tool_call":
-			a.Out.Printf("\n%s\n", a.Out.Dim("→ "+u.ACP.Update.Title))
+			a.Out.Printf("%s", u.Content.Text)
+		case "tool_call_update":
+			if u.Title != "" {
+				a.Out.Printf("\n%s\n", a.Out.Dim("→ "+u.Title))
+			}
 		}
-	case "turn_completed":
-		a.Out.Printf("\n%s\n", a.Out.Dim("── done"))
-	case "turn_failed":
-		a.Out.Printf("\n%s\n", a.Out.Dim("── failed: "+field(e.Event, "error")))
+		if reason, ok := en.runEnd(); ok {
+			a.Out.Printf("\n%s\n", a.Out.Dim("── "+reason))
+		}
 	}
+}
+
+// sender is who a message is from, as the core frames it: "From Ada:".
+func sender(prompt string) string {
+	first, _, _ := strings.Cut(prompt, "\n")
+	if name, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimSpace(first), ":"), "From "); ok {
+		return name + ": "
+	}
+	return ""
 }
 
 // summary is the message itself, without the core's "From X:" framing, on one line.
@@ -120,13 +177,4 @@ func summary(prompt string) string {
 		s = s[:100] + "…"
 	}
 	return s
-}
-
-func field(raw json.RawMessage, key string) string {
-	var m map[string]any
-	json.Unmarshal(raw, &m)
-	if s, ok := m[key].(string); ok {
-		return s
-	}
-	return ""
 }
