@@ -41,6 +41,8 @@ and build one ahead of time if you like:
 ```bash
 bree environments validate
 bree git repos build acme/api    # streams the build; tasks would build it anyway
+bree git repos build acme/api --rerun seed    # run a step again instead of using its result
+bree environments tool-caches     # incremental caches; evict <name> starts one afresh
 ```
 
 Tasks then start with the environment's services running and its warm stage

@@ -105,15 +105,19 @@ func problemText(p problem) string {
 
 func gitReposBuildCmd(app *App) *cobra.Command {
 	var ref, env string
+	var noCache bool
+	var rerun []string
 	cmd := &cobra.Command{
 		Use:   "build <owner/name>",
 		Short: "Build an environment of a repository ahead of time (owners only)",
 		Long: `Build an environment the repository's .bree/ defines, at a branch or tag
 (the default branch when left out). Tasks build what they need when they
 start; building ahead of time makes their workspaces start sooner, and shows
-why a definition fails. Steps whose inputs haven't changed are cached.`,
+why a definition fails. Steps whose inputs haven't changed are cached:
+--rerun runs the steps named again, --no-cache every step.`,
 		Example: `  bree git repos build acme/api
-  bree git repos build acme/api --ref feature/x --environment web`,
+  bree git repos build acme/api --ref feature/x --environment web
+  bree git repos build acme/api --rerun seed`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -127,11 +131,20 @@ why a definition fails. Steps whose inputs haven't changed are cached.`,
 				}
 				app.Out.Printf("%s %s at %s\n", app.Out.Dim("source"), args[0], at)
 			}
-			return app.followBuild(cmd.Context(), c, args[0], map[string]any{"repository": args[0], "ref": ref, "environment": env})
+			source := map[string]any{"repository": args[0], "ref": ref, "environment": env}
+			if noCache {
+				source["no_cache"] = true
+			}
+			if len(rerun) > 0 {
+				source["rerun"] = rerun
+			}
+			return app.followBuild(cmd.Context(), c, args[0], source)
 		},
 	}
 	cmd.Flags().StringVar(&ref, "ref", "", "the branch or tag (default: the repository's default branch)")
 	cmd.Flags().StringVar(&env, "environment", "", "the environment, when the repository defines several")
+	cmd.Flags().BoolVar(&noCache, "no-cache", false, "run every step, using no recorded result")
+	cmd.Flags().StringSliceVar(&rerun, "rerun", nil, "steps to run again, using no recorded result (repeat or comma-separate)")
 	return cmd
 }
 

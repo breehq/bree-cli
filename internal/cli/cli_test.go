@@ -122,6 +122,14 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					"error": "existing", "message": "tasks already work on this branch",
 					"existing": []map[string]any{{"task_id": "t0", "title": "Earlier", "status": "idle", "repository": "acme/api", "branch": "feature/x"}},
 				})
+			case "/api/v0/tool-caches":
+				reply(200, map[string]any{"tool_caches": []map[string]any{{"name": "npm", "layers": 2, "bytes": 2500000, "created": "2026-11-28T12:00:00Z"}}})
+			case "/api/v0/tool-caches/npm":
+				if r.Method != http.MethodDelete {
+					reply(405, map[string]string{"error": "method"})
+					return
+				}
+				w.WriteHeader(204)
 			case "/api/v0/tasks/t1/environment":
 				reply(200, map[string]any{
 					"environment":      "demo",
@@ -420,5 +428,22 @@ func TestTasksEnvironmentShowsTheBuildAndWhatTheBranchDefines(t *testing.T) {
 	e := lines(t, r.stdout)[0]["environment"].(map[string]any)
 	if e["branch"].(map[string]any)["same_as_workspace"] != false || len(e["requested_builds"].([]any)) != 1 {
 		t.Fatalf("environment: %v", e)
+	}
+}
+
+func TestToolCachesListAndEvict(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	r := run(t, "environments", "tool-caches")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	caches := lines(t, r.stdout)[0]["tool_caches"].([]any)
+	if len(caches) != 1 || caches[0].(map[string]any)["name"] != "npm" {
+		t.Fatalf("tool caches: %v", caches)
+	}
+	if r := run(t, "environments", "tool-caches", "evict", "npm"); r.code != 0 {
+		t.Fatalf("evict: exit %d: %s", r.code, r.err)
 	}
 }
