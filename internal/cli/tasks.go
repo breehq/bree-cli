@@ -38,6 +38,8 @@ type task struct {
 	LastSeq         int64         `json:"last_seq"`
 	RecentRuns      []taskRun     `json:"recent_runs"`
 	Messages        []taskMessage `json:"messages"`
+	Build           *taskBuild    `json:"build"`
+	Moving          string        `json:"moving"`
 	// MessageID is a new task's first message: its instructions.
 	MessageID string `json:"message_id,omitempty"`
 }
@@ -61,6 +63,50 @@ type taskMessage struct {
 	Error  string `json:"error"`
 	Body   string `json:"body"`
 	SentAt string `json:"sent_at"`
+}
+
+// taskBuild is the environment build a task's workspace runs, or one it asked for.
+type taskBuild struct {
+	ID          string `json:"id"`
+	Environment string `json:"environment"`
+	Status      string `json:"status"`
+	Source      string `json:"source"`
+	Ref         string `json:"ref"`
+	Commit      string `json:"commit"`
+	Error       string `json:"error"`
+	CreatedAt   string `json:"created_at"`
+}
+
+func (b taskBuild) describe() string {
+	from := "branch"
+	if b.Source == "workspace" {
+		from = "the task's workspace"
+	}
+	if b.Commit != "" {
+		from += " at " + shortCommit(b.Commit)
+	}
+	return fmt.Sprintf("build %s of %s, from %s (%s)", shortID(b.ID), b.Environment, from, b.Status)
+}
+
+func shortCommit(c string) string {
+	if len(c) > 12 {
+		return c[:12]
+	}
+	return c
+}
+
+// taskEnvironment is what a task's workspace was built from and what its branch defines now (ADR 0022).
+type taskEnvironment struct {
+	Environment string     `json:"environment"`
+	Build       *taskBuild `json:"build"`
+	Branch      *struct {
+		Name            string   `json:"name"`
+		Commit          string   `json:"commit"`
+		Environments    []string `json:"environments"`
+		SameAsWorkspace *bool    `json:"same_as_workspace"`
+		Error           string   `json:"error"`
+	} `json:"branch"`
+	RequestedBuilds []taskBuild `json:"requested_builds"`
 }
 
 // taskSummary is a task as listed: enough to decide whether to continue it.
@@ -89,9 +135,63 @@ organization's repositories. Bree starts tasks from conversations, and you, or
 your own agent, can start them directly. Anyone who can read the repository
 can watch a task and steer it while it works.`,
 	}
-	cmd.AddCommand(tasksStartCmd(app), tasksListCmd(app), tasksShowCmd(app), tasksSayCmd(app),
+	cmd.AddCommand(tasksStartCmd(app), tasksListCmd(app), tasksShowCmd(app), tasksEnvironmentCmd(app), tasksSayCmd(app),
 		tasksWatchCmd(app), tasksStopCmd(app), tasksCancelCmd(app))
 	return cmd
+}
+
+func tasksEnvironmentCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "environment <id>",
+		Short: "Show what a task's workspace was built from, and what its branch defines now",
+		Long: `Shows the build the task's workspace runs, whether the task's branch now
+defines the same environment or a newer one, and the builds the task's agent
+asked for. A task keeps its environment until its agent moves; to ask it to,
+tell it: bree tasks say <id> "move to the latest build of demo".`,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var e taskEnvironment
+			if err := c.Get(cmd.Context(), "/tasks/"+args[0]+"/environment", &e); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("environment", e, nil)
+				return nil
+			}
+			switch {
+			case e.Build != nil:
+				app.Out.Printf("Workspace  %s\n", e.Build.describe())
+			case e.Environment == "":
+				app.Out.Printf("Workspace  the generic environment\n")
+			}
+			if b := e.Branch; b != nil {
+				switch {
+				case b.Error != "":
+					app.Out.Printf("Branch     %s: %s\n", b.Name, b.Error)
+				case b.SameAsWorkspace == nil:
+					app.Out.Printf("Branch     %s at %s defines: %s\n", b.Name, shortCommit(b.Commit), strings.Join(b.Environments, ", "))
+				case *b.SameAsWorkspace:
+					app.Out.Printf("Branch     %s at %s: the same environment\n", b.Name, shortCommit(b.Commit))
+				default:
+					app.Out.Printf("Branch     %s at %s: a different %s than the workspace's\n", b.Name, shortCommit(b.Commit), e.Environment)
+				}
+			}
+			if len(e.RequestedBuilds) > 0 {
+				app.Out.Printf("\n%s\n", app.Out.Bold("Builds the agent asked for"))
+				for _, b := range e.RequestedBuilds {
+					app.Out.Printf("  %s  %s\n", app.Out.Dim(clock(b.CreatedAt)), b.describe())
+					if b.Error != "" {
+						app.Out.Printf("    %s\n", app.Out.Dim(summary(b.Error)))
+					}
+				}
+			}
+			return nil
+		},
+	}
 }
 
 func tasksShowCmd(app *App) *cobra.Command {
@@ -126,6 +226,12 @@ func tasksShowCmd(app *App) *cobra.Command {
 				env = "generic"
 			}
 			app.Out.Printf("Env        %s\n", env)
+			if t.Build != nil {
+				app.Out.Printf("Build      %s\n", t.Build.describe())
+			}
+			if t.Moving != "" {
+				app.Out.Printf("Moving     to build %s when its run ends\n", shortID(t.Moving))
+			}
 			if len(t.RecentRuns) > 0 {
 				app.Out.Printf("\n%s\n", app.Out.Bold("Runs"))
 				for _, r := range t.RecentRuns {

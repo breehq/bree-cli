@@ -124,6 +124,7 @@ ADRs 0019 and 0020 in the home repo: a task works in one repository, and people 
 | T4 | **Steering is a message.** `say` reaches the agent while it works; `stop` ends the work in progress and keeps the task, `cancel` closes it. | Built |
 | T5 | **A task's history is visible.** `show` lists its recent runs and messages: who sent each, directly or from a conversation, whether the agent took it in, in which run, and why it failed if it did. | Built |
 | T6 | **Attach and wait.** `watch --until-idle` follows a task's work in progress from now and returns when it ends, at once if there's none, so an agent can wait on a task it didn't start. | Built |
+| T7 | **`bree tasks environment <id>`** shows the build the task's workspace runs, whether its branch now defines the same environment, and the builds its agent asked for (ADR 0022). Moving stays the agent's call: `bree tasks say` asks it to. | Built |
 
 ## Distribution and updates
 

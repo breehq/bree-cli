@@ -122,6 +122,13 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					"error": "existing", "message": "tasks already work on this branch",
 					"existing": []map[string]any{{"task_id": "t0", "title": "Earlier", "status": "idle", "repository": "acme/api", "branch": "feature/x"}},
 				})
+			case "/api/v0/tasks/t1/environment":
+				reply(200, map[string]any{
+					"environment":      "demo",
+					"build":            map[string]any{"id": "b1", "environment": "demo", "status": "ready", "source": "branch", "commit": "c0ffee"},
+					"branch":           map[string]any{"name": "main", "commit": "deadbeef", "environments": []string{"demo"}, "same_as_workspace": false},
+					"requested_builds": []map[string]any{{"id": "b2", "environment": "demo", "status": "building", "source": "workspace"}},
+				})
 			case "/api/v0/tasks/t1":
 				run := map[string]any{"status": "running"}
 				if f.idle {
@@ -399,5 +406,19 @@ func TestLoginNeverSwitchesTheCurrentProfile(t *testing.T) {
 	}
 	if len(current) != 1 || current[0] != srv.URL {
 		t.Fatalf("current profile changed: %v", current)
+	}
+}
+
+func TestTasksEnvironmentShowsTheBuildAndWhatTheBranchDefines(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	r := run(t, "tasks", "environment", "t1")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	e := lines(t, r.stdout)[0]["environment"].(map[string]any)
+	if e["branch"].(map[string]any)["same_as_workspace"] != false || len(e["requested_builds"].([]any)) != 1 {
+		t.Fatalf("environment: %v", e)
 	}
 }
