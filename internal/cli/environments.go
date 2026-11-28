@@ -20,7 +20,78 @@ it starts at; a repository without definitions gets a generic one. Check
 definitions here before you push them; an owner can build one ahead of time
 with bree git repos build.`,
 	}
-	cmd.AddCommand(envValidateCmd(app), toolCachesCmd(app))
+	cmd.AddCommand(envValidateCmd(app), toolCachesCmd(app), buildSettingsCmd(app))
+	return cmd
+}
+
+func buildSettingsCmd(app *App) *cobra.Command {
+	show := func(cmd *cobra.Command, r map[string]any) {
+		if app.Out.JSON {
+			app.Out.Object("build_settings", r, nil)
+			return
+		}
+		idle := "the install's default"
+		if m, ok := r["executor_idle_minutes"].(float64); ok {
+			idle = (time.Duration(m) * time.Minute).String()
+		}
+		app.Out.Printf("Executors stay warm after a build for %s.\n", idle)
+	}
+	cmd := &cobra.Command{
+		Use:   "settings",
+		Short: "How the organization's builds run",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Settings map[string]any `json:"build_settings"`
+			}
+			if err := c.Get(cmd.Context(), "/build-settings", &r); err != nil {
+				return api.CLIError(err)
+			}
+			show(cmd, r.Settings)
+			return nil
+		},
+	}
+	var idle time.Duration
+	var defaultIdle bool
+	set := &cobra.Command{
+		Use:   "set",
+		Short: "Change how the organization's builds run (owners only)",
+		Long: `--executor-idle keeps the organization's executors warm that long after a
+build's last step, so the next build starts sooner; --default-executor-idle
+goes back to the install's default, which scales to zero soon after.`,
+		Example: "  bree environments settings set --executor-idle 2h",
+		Args:    usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			body := map[string]any{}
+			switch {
+			case defaultIdle:
+				body["executor_idle_minutes"] = nil
+			case cmd.Flags().Changed("executor-idle"):
+				body["executor_idle_minutes"] = int(idle.Minutes())
+			default:
+				return fmt.Errorf("give --executor-idle or --default-executor-idle")
+			}
+			var r struct {
+				Settings map[string]any `json:"build_settings"`
+			}
+			if err := c.Patch(cmd.Context(), "/build-settings", body, &r); err != nil {
+				return api.CLIError(err)
+			}
+			show(cmd, r.Settings)
+			return nil
+		},
+	}
+	set.Flags().DurationVar(&idle, "executor-idle", 0, "how long executors stay warm after a build, such as 30m or 2h")
+	set.Flags().BoolVar(&defaultIdle, "default-executor-idle", false, "use the install's default")
+	cmd.AddCommand(set)
 	return cmd
 }
 
