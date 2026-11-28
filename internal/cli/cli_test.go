@@ -122,6 +122,22 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					"error": "existing", "message": "tasks already work on this branch",
 					"existing": []map[string]any{{"task_id": "t0", "title": "Earlier", "status": "idle", "repository": "acme/api", "branch": "feature/x"}},
 				})
+			case "/api/v0/builds/b1/events", "/api/v0/builds/b2/events":
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				status, errText := "ready", ""
+				if strings.Contains(r.URL.Path, "b2") {
+					status, errText = "failed", "the build was cancelled"
+				}
+				id := strings.Split(r.URL.Path, "/")[4]
+				w.Write([]byte(`{"event":"started","build":{"id":"` + id + `","status":"building"}}` + "\n"))
+				w.Write([]byte(`{"event":"step","step":"tools","status":"cached"}` + "\n"))
+				w.Write([]byte(`{"event":"build","build":{"id":"` + id + `","status":"` + status + `","error":"` + errText + `"}}` + "\n"))
+			case "/api/v0/builds/b1":
+				if r.Method != http.MethodDelete {
+					reply(405, map[string]string{"error": "method"})
+					return
+				}
+				reply(200, map[string]any{"build": map[string]any{"id": "b1", "status": "failed", "error": "the build was cancelled"}})
 			case "/api/v0/tool-caches":
 				reply(200, map[string]any{"tool_caches": []map[string]any{{"name": "npm", "layers": 2, "bytes": 2500000, "created": "2026-11-28T12:00:00Z"}}})
 			case "/api/v0/tool-caches/npm":
@@ -445,5 +461,20 @@ func TestToolCachesListAndEvict(t *testing.T) {
 	}
 	if r := run(t, "environments", "tool-caches", "evict", "npm"); r.code != 0 {
 		t.Fatalf("evict: exit %d: %s", r.code, r.err)
+	}
+}
+
+func TestBuildsFollowAndCancel(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	if r := run(t, "builds", "follow", "b1"); r.code != 0 {
+		t.Fatalf("following a ready build: exit %d: %s", r.code, r.err)
+	}
+	if r := run(t, "builds", "follow", "b2"); r.code == 0 || !strings.Contains(r.err+r.stdout, "cancelled") {
+		t.Fatalf("following a cancelled build should fail: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if r := run(t, "builds", "cancel", "b1"); r.code != 0 {
+		t.Fatalf("cancel: exit %d: %s", r.code, r.err)
 	}
 }

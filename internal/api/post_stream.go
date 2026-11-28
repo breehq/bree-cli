@@ -21,9 +21,19 @@ func (c *Client) Put(ctx context.Context, path string, body, out any) error {
 // PostStream posts body and calls fn with each NDJSON line of the reply until
 // fn returns true or the reply ends. It isn't retried: the request starts work.
 func (c *Client) PostStream(ctx context.Context, path string, body any, fn func(json.RawMessage) bool) error {
+	return c.stream(ctx, http.MethodPost, path, body, fn)
+}
+
+// GetStream is PostStream with GET and no body, for following something
+// that's already running.
+func (c *Client) GetStream(ctx context.Context, path string, fn func(json.RawMessage) bool) error {
+	return c.stream(ctx, http.MethodGet, path, nil, fn)
+}
+
+func (c *Client) stream(ctx context.Context, method, path string, body any, fn func(json.RawMessage) bool) error {
 	refreshed := false
 	for {
-		status, err := c.postStreamOnce(ctx, path, body, fn)
+		status, err := c.postStreamOnce(ctx, method, path, body, fn)
 		if status == http.StatusUnauthorized && c.Session != nil && !refreshed {
 			refreshed = true
 			if ok, rerr := c.Session.Refresh(ctx); rerr != nil {
@@ -36,12 +46,16 @@ func (c *Client) PostStream(ctx context.Context, path string, body any, fn func(
 	}
 }
 
-func (c *Client) postStreamOnce(ctx context.Context, path string, body any, fn func(json.RawMessage) bool) (int, error) {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return 0, err
+func (c *Client) postStreamOnce(ctx context.Context, method, path string, body any, fn func(json.RawMessage) bool) (int, error) {
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		rdr = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Server+"/api/v0"+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+"/api/v0"+path, rdr)
 	if err != nil {
 		return 0, err
 	}

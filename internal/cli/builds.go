@@ -171,12 +171,29 @@ type buildEvent struct {
 }
 
 func (a *App) followBuild(ctx context.Context, c *api.Client, repo string, source map[string]any) error {
-	var failed string
+	return a.renderStream(repo, func(fn func(json.RawMessage) bool) error {
+		return c.PostStream(ctx, "/git/repositories/builds", withFollow(source), fn)
+	})
+}
+
+// renderStream shows a build's events until it's ready or failed. repo
+// names where to look for its builds, when known.
+func (a *App) renderStream(repo string, stream func(func(json.RawMessage) bool) error) error {
+	var failed, id string
 	done := false
-	err := c.PostStream(ctx, "/git/repositories/builds", withFollow(source), func(line json.RawMessage) bool {
+	err := stream(func(line json.RawMessage) bool {
 		var e buildEvent
 		if json.Unmarshal(line, &e) != nil {
 			return false
+		}
+		var b struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		_ = json.Unmarshal(e.Build, &b)
+		if b.ID != "" {
+			id = b.ID
 		}
 		if a.Out.JSON {
 			var m map[string]any
@@ -191,6 +208,9 @@ func (a *App) followBuild(ctx context.Context, c *api.Client, repo string, sourc
 			failed = e.Message
 		case "build":
 			done = true
+			if b.Status != "" && b.Status != "ready" && failed == "" {
+				failed = firstNonEmpty(b.Error, b.Status)
+			}
 			return true
 		}
 		return false
@@ -200,10 +220,58 @@ func (a *App) followBuild(ctx context.Context, c *api.Client, repo string, sourc
 		return api.CLIError(err)
 	case failed != "":
 		return clierr.New(clierr.ExitFailed, "build_failed", "the build failed: %s", failed)
+	case !done && id != "":
+		return clierr.New(clierr.ExitRetryable, "disconnected", "lost the build's events; it's still running: bree builds follow %s", id)
 	case !done:
 		return clierr.New(clierr.ExitRetryable, "disconnected", "lost the build's events; it may still be running: bree git repos builds %s", repo)
 	}
 	return nil
+}
+
+func buildsCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "builds",
+		Short: "Follow or cancel an environment build",
+		Long: `An environment build runs whether or not anyone follows it, and survives a
+restart of Bree. Follow one again by its id, or cancel it.`,
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "follow <build>",
+		Short: "Follow a build until it's ready or failed",
+		Args:  usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return app.renderStream("", func(fn func(json.RawMessage) bool) error {
+				return c.GetStream(cmd.Context(), "/builds/"+url.PathEscape(args[0])+"/events", fn)
+			})
+		},
+	}, &cobra.Command{
+		Use:   "cancel <build>",
+		Short: "Cancel a running build (owners, or whoever started it)",
+		Args:  usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Build build `json:"build"`
+			}
+			if err := c.Delete(cmd.Context(), "/builds/"+url.PathEscape(args[0]), &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("build", r.Build, nil)
+				return nil
+			}
+			app.Out.Printf("Cancelled build %s.\n", args[0])
+			return nil
+		},
+	})
+	return cmd
 }
 
 func (a *App) renderBuild(e buildEvent) {
