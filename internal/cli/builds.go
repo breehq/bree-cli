@@ -270,7 +270,45 @@ restart of Bree. Follow one again by its id, or cancel it.`,
 			app.Out.Printf("Cancelled build %s.\n", args[0])
 			return nil
 		},
-	})
+	}, buildsApproveCmd(app))
+	return cmd
+}
+
+func buildsApproveCmd(app *App) *cobra.Command {
+	var secrets []string
+	cmd := &cobra.Command{
+		Use:   "approve <build>",
+		Short: "Build a finished build again, releasing secrets to it (owners only)",
+		Long: `Only builds of a repository's default branch receive mounted secrets. To let
+a build of another branch, or a task's build, use one, approve it: the build
+runs again, with the same source and task, and receives the secrets named.
+
+Needs the setup scope: bree auth login --setup`,
+		Example: `  bree builds approve 0193... --secret seed-key`,
+		Args:    usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(secrets) == 0 {
+				return clierr.Usage("name the secrets to release with --secret")
+			}
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Build build `json:"build"`
+			}
+			if err := c.Post(cmd.Context(), "/builds/"+url.PathEscape(args[0])+"/approve", map[string]any{"secrets": secrets}, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("build", r.Build, map[string]any{"org": c.Org, "result": "started", "dry_run": false})
+				return nil
+			}
+			app.Out.Printf("Started build %s with %s. Follow it: bree builds follow %s\n", r.Build.ID, strings.Join(secrets, ", "), r.Build.ID)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&secrets, "secret", nil, "a secret to release to the build (repeat)")
 	return cmd
 }
 

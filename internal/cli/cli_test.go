@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,6 +28,7 @@ type fakeCore struct {
 	orgs         []map[string]string
 	requests     []string
 	idle         bool
+	bodies       map[string]map[string]any
 }
 
 func (f *fakeCore) handler(t *testing.T) http.Handler {
@@ -46,6 +48,10 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 			json.NewEncoder(w).Encode(v)
 		}
 		authed := r.Header.Get("Authorization") == "Bearer "+f.access
+		if f.bodies == nil {
+			f.bodies = map[string]map[string]any{}
+		}
+		f.bodies[r.Method+" "+r.URL.Path] = body
 
 		switch r.URL.Path {
 		case "/api/v0/auth/device":
@@ -89,6 +95,10 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(200, map[string]any{"invitations": []any{}})
 			case "/api/v0/orgs":
 				reply(200, map[string]any{"organizations": f.orgs})
+			case "/api/v0/secrets/seed-key":
+				reply(200, map[string]any{"secret": map[string]any{"name": "seed-key", "version": 2, "grant": body["grant"]}, "result": "set"})
+			case "/api/v0/builds/b1/approve":
+				reply(202, map[string]any{"build": map[string]any{"id": "b2", "status": "building"}})
 			case "/api/v0/models/anthropic":
 				if body["credential"] != "sk-ant-oat01-secret" {
 					reply(422, map[string]string{"error": "invalid", "message": "bad credential"})
@@ -507,5 +517,48 @@ func TestBuildsFollowAndCancel(t *testing.T) {
 	}
 	if r := run(t, "builds", "cancel", "b1"); r.code != 0 {
 		t.Fatalf("cancel: exit %d: %s", r.code, r.err)
+	}
+}
+
+func TestSecretsGoInFromStdinWithTheirGrant(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := runWithStdin(t, "correct-horse\n", "secrets", "set", "seed-key", "--mount", "--egress-host", "npm.example.com", "--header", "Authorization", "--prefix", "Bearer ", "--repository", "acme/api")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if strings.Contains(r.stdout+r.err, "correct-horse") {
+		t.Fatal("the value was echoed")
+	}
+	body := f.bodies["PUT /api/v0/secrets/seed-key"]
+	if body["value_base64"] != base64.StdEncoding.EncodeToString([]byte("correct-horse")) {
+		t.Errorf("value: %v", body["value_base64"])
+	}
+	grant, _ := json.Marshal(body["grant"])
+	if string(grant) != `{"egress":{"header":"Authorization","hosts":["npm.example.com"],"prefix":"Bearer "},"mount":true,"repositories":["acme/api"]}` {
+		t.Errorf("grant: %s", grant)
+	}
+	if !strings.Contains(r.stdout, `"result":"set"`) {
+		t.Errorf("stdout: %s", r.stdout)
+	}
+
+	if r := runWithStdin(t, "", "secrets", "grant", "seed-key", "--none"); r.code != 0 {
+		t.Fatalf("grant --none: exit %d: %s", r.code, r.err)
+	}
+	if g, ok := f.bodies["PUT /api/v0/secrets/seed-key"]["grant"]; !ok || g != nil {
+		t.Errorf("--none sends a null grant: %v", f.bodies["PUT /api/v0/secrets/seed-key"])
+	}
+	if r := runWithStdin(t, "x\n", "secrets", "set", "seed-key", "--egress-host", "a.example.com"); r.code != clierr.ExitUsage {
+		t.Errorf("an egress host without a header: exit %d", r.code)
+	}
+
+	r = run(t, "builds", "approve", "b1", "--secret", "seed-key")
+	if r.code != 0 || !strings.Contains(r.stdout, "b2") {
+		t.Fatalf("approve: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if got, _ := json.Marshal(f.bodies["POST /api/v0/builds/b1/approve"]); string(got) != `{"secrets":["seed-key"]}` {
+		t.Errorf("approve body: %s", got)
 	}
 }
