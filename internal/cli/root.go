@@ -90,7 +90,7 @@ func newRoot(app *App) *cobra.Command {
 	root.PersistentFlags().BoolVar(&app.JSON, "json", false, "print JSON (the default when stdout isn't a terminal)")
 
 	root.AddCommand(buildsCmd(app), authCmd(app), profileCmd(app), orgsCmd(app), membersCmd(app), invitesCmd(app),
-		modelsCmd(app), environmentsCmd(app), gitCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
+		modelsCmd(app), environmentsCmd(app), gitCmd(app), slackCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
 	return root
 }
 

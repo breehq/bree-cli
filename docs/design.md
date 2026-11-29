@@ -30,7 +30,7 @@ Where a decision needs something from the core, it's listed again under [What th
 | A7 | **On a fresh self-hosted install, the first signup proves it may create the first organization.** The server prints a one-time setup code when it starts with no organizations, and the first signup must present it. | Built |
 | A8 | **With `--json`, sign-in streams NDJSON events:** first `{"v":1,"event":"authorize","url":…,"user_code":…,"browser_opened":…}`, then `{"v":1,"event":"logged_in",…}`. An agent runs it in the background, passes the URL to a person, and waits for the second line. | Built |
 | A9 | **Whether to open a browser depends on the environment, not on whether there's a terminal.** Never in CI, over SSH, without a display, or when opted out (`--no-browser`, or an env var). `$BROWSER` wins when set; `wslview` is used under WSL. The browser is detached, with its stdio pointed at `/dev/null`, so it can't hold an agent's pipe open. | Built |
-| A10 | **Connecting Slack, GitHub or Linear works like sign-in.** These are OAuth installs that need a person's consent. The CLI prints the URL, opens the browser (A9), and waits on a held request until the connection exists, with `--json` events as in A8. | Planned |
+| A10 | **Connecting Slack, GitHub or Linear works like sign-in.** These are OAuth installs that need a person's consent. The CLI prints the URL, opens the browser (A9), and waits on a held request until the connection exists, with `--json` events as in A8. | **Partly built:** `bree slack connect` and `bree slack link` print and open the URL; the held request isn't built. |
 
 ## Credentials
 

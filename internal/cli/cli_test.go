@@ -95,6 +95,16 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					return
 				}
 				reply(200, map[string]any{"model": map[string]string{"provider": "anthropic", "kind": "anthropic_oauth_token"}})
+			case "/api/v0/slack/app":
+				if body["configuration_token"] != "xoxe.xoxp-1-secret" {
+					reply(422, map[string]string{"error": "invalid", "message": "bad token"})
+					return
+				}
+				reply(201, map[string]any{"app": map[string]string{"app_id": "A1", "name": "Bree"}})
+			case "/api/v0/slack":
+				reply(200, map[string]any{"app": map[string]string{"app_id": "A1", "name": "Bree"},
+					"connections": []map[string]string{{"team_id": "T1", "team": "Acme", "status": "active"}},
+					"install_url": "http://core/slack/install?org=acme"})
 			case "/api/v0/conversations":
 				reply(201, map[string]any{"id": "c1", "front_agent": map[string]any{"status": "pending", "last_seq": 0}})
 			case "/api/v0/conversations/c1/messages":
@@ -337,6 +347,27 @@ func TestModelCredentialsComeFromStdinAndNeverEcho(t *testing.T) {
 	}
 	if r := runWithStdin(t, "", "models", "set", "anthropic"); r.code != clierr.ExitUsage {
 		t.Fatalf("empty stdin: exit %d", r.code)
+	}
+}
+
+func TestSlackAppTokenComesFromStdinAndLinksPointAtTheCore(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	t.Setenv("BREE_NO_BROWSER", "1")
+
+	if r := runWithStdin(t, "xoxb-wrong\n", "slack", "app", "create"); r.code != clierr.ExitUsage {
+		t.Fatalf("a bot token was taken: exit %d", r.code)
+	}
+	r := runWithStdin(t, "xoxe.xoxp-1-secret\n", "slack", "app", "create")
+	if r.code != 0 || strings.Contains(r.stdout+r.err, "secret") {
+		t.Fatalf("exit %d, or the token was echoed: %s%s", r.code, r.stdout, r.err)
+	}
+	if r := run(t, "slack", "connect"); !strings.Contains(r.stdout, "http://core/slack/install?org=acme") {
+		t.Fatalf("connect: %s %s", r.stdout, r.err)
+	}
+	if r := run(t, "slack", "link"); !strings.Contains(r.stdout, srv.URL+"/slack/link?team=T1") {
+		t.Fatalf("link: %s %s", r.stdout, r.err)
 	}
 }
 
