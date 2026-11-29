@@ -18,7 +18,11 @@ import (
 )
 
 type secret struct {
-	Name      string         `json:"name"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Model *struct {
+		Harness string `json:"harness"`
+	} `json:"model"`
 	Version   int            `json:"version"`
 	Grant     map[string]any `json:"grant"`
 	UpdatedAt string         `json:"updated_at"`
@@ -29,6 +33,7 @@ type grantFlags struct {
 	none                     bool
 	mount, anyRef            bool
 	egressHosts              []string
+	egressFor                []string
 	header, prefix, username string
 	registries               []string
 	registryUser             string
@@ -38,7 +43,8 @@ type grantFlags struct {
 func (g *grantFlags) bind(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.BoolVar(&g.mount, "mount", false, "steps that list it receive it as /run/secrets/<name> (default-branch builds only)")
-	f.StringSliceVar(&g.egressHosts, "egress-host", nil, "add it to steps' HTTPS requests to this host (repeat, or *.example.com)")
+	f.StringSliceVar(&g.egressHosts, "egress-host", nil, "add it to HTTPS requests to this host (repeat, or *.example.com)")
+	f.StringSliceVar(&g.egressFor, "for", nil, "whose requests carry it, with --egress-host: builds, agents, or both")
 	f.StringVar(&g.header, "header", "", "the header it's sent in, with --egress-host")
 	f.StringVar(&g.prefix, "prefix", "", `what goes before it in the header, such as "Bearer "`)
 	f.StringVar(&g.username, "username", "", "send it as basic auth with this username, with --egress-host")
@@ -49,7 +55,7 @@ func (g *grantFlags) bind(cmd *cobra.Command) {
 }
 
 func (g *grantFlags) given(cmd *cobra.Command) bool {
-	for _, n := range []string{"none", "mount", "egress-host", "header", "prefix", "username", "registry", "registry-username", "repository", "any-ref"} {
+	for _, n := range []string{"none", "mount", "egress-host", "for", "header", "prefix", "username", "registry", "registry-username", "repository", "any-ref"} {
 		if f := cmd.Flags().Lookup(n); f != nil && f.Changed {
 			return true
 		}
@@ -67,7 +73,10 @@ func (g *grantFlags) grant() (map[string]any, error) {
 		out["mount"] = true
 	}
 	if len(g.egressHosts) > 0 {
-		e := map[string]any{"hosts": g.egressHosts}
+		if len(g.egressFor) == 0 {
+			return nil, clierr.Usage("--egress-host needs --for: builds, agents, or both (--for builds,agents)")
+		}
+		e := map[string]any{"hosts": g.egressHosts, "for": g.egressFor}
 		switch {
 		case g.username != "" && g.header == "" && g.prefix == "":
 			e["username"] = g.username
@@ -80,8 +89,8 @@ func (g *grantFlags) grant() (map[string]any, error) {
 			return nil, clierr.Usage("--egress-host needs --header (and optionally --prefix) or --username")
 		}
 		out["egress"] = e
-	} else if g.header != "" || g.prefix != "" || g.username != "" {
-		return nil, clierr.Usage("--header, --prefix and --username go with --egress-host")
+	} else if g.header != "" || g.prefix != "" || g.username != "" || len(g.egressFor) > 0 {
+		return nil, clierr.Usage("--for, --header, --prefix and --username go with --egress-host")
 	}
 	if len(g.registries) > 0 {
 		if g.registryUser == "" {
@@ -101,18 +110,25 @@ func (g *grantFlags) grant() (map[string]any, error) {
 func secretsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "secrets",
-		Short: "Your organization's secrets for builds",
+		Short: "Your organization's secrets, for agents and builds",
 		Long: `Secrets are stored encrypted in Bree and never shown again. A secret is used
 only as its grant says:
 
-  --egress-host   the executor's egress proxy adds it to steps' HTTPS requests
-                  to those hosts; steps never see it
-  --mount         steps that list it in "secrets" read it from
-                  /run/secrets/<name>; only default-branch builds receive it,
-                  unless an owner approves a build: bree builds approve
-  --registry      the builder pulls images from those registries with it
+  --egress-host --for agents   Bree's egress gateway adds it to agents' HTTPS
+                               requests to those hosts; agents never see it
+  --egress-host --for builds   the build's egress proxy adds it to steps'
+                               HTTPS requests to those hosts
+  --mount                      steps that list it in "secrets" read it from
+                               /run/secrets/<name>; only default-branch builds
+                               receive it, unless an owner approves a build
+  --registry                   the builder pulls images from those registries
 
-A secret with no grant is used by nothing.`,
+A secret with no grant is used by nothing.
+
+The model credentials are secrets too, named after their provider:
+"bree secrets set anthropic" takes an API key or a Claude token from
+"claude setup-token", and "bree secrets set openai" an API key. Their agents
+use them; their grant is fixed.`,
 	}
 
 	var g grantFlags
@@ -127,7 +143,9 @@ newline. --from-file reads a file's exact bytes, for keys and certificates.
 Grant flags replace the secret's grant; without any, it keeps the one it has.
 
 Needs the setup scope: bree auth login --setup`,
-		Example: `  bree secrets set npm-token --egress-host registry.npmjs.org --header Authorization --prefix "Bearer "
+		Example: `  bree secrets set anthropic
+  bree secrets set linear --egress-host api.linear.app --for agents --header Authorization
+  bree secrets set npm-token --egress-host registry.npmjs.org --for builds --header Authorization --prefix "Bearer "
   bree secrets set seed-key --mount --repository acme/api
   bree secrets set deploy-key --from-file ~/.ssh/deploy_key --mount
   gh auth token | bree secrets set ghcr --registry ghcr.io --registry-username me`,
@@ -160,7 +178,7 @@ Needs the setup scope: bree auth login --setup`,
 	grant := &cobra.Command{
 		Use:   "grant <name>",
 		Short: "Change what may use a secret, keeping its value (owners only)",
-		Example: `  bree secrets grant npm-token --egress-host registry.npmjs.org --header Authorization --prefix "Bearer " --any-ref
+		Example: `  bree secrets grant npm-token --egress-host registry.npmjs.org --for builds,agents --header Authorization --prefix "Bearer " --any-ref
   bree secrets grant seed-key --none`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -206,7 +224,7 @@ Needs the setup scope: bree auth login --setup`,
 			}
 			rows := make([][]string, len(r.Secrets))
 			for i, s := range r.Secrets {
-				rows[i] = []string{s.Name, fmt.Sprint(s.Version), grantSummary(s.Grant), day(s.UpdatedAt)}
+				rows[i] = []string{s.Name, fmt.Sprint(s.Version), usedBy(s), day(s.UpdatedAt)}
 			}
 			app.Out.Table([]string{"name", "version", "used by", "set"}, rows)
 			return nil
@@ -230,7 +248,7 @@ Needs the setup scope: bree auth login --setup`,
 				app.Out.Object("secret", r.Secret, map[string]any{"org": c.Org})
 				return nil
 			}
-			app.Out.Printf("%s, version %d, set %s\n%s\n", r.Secret.Name, r.Secret.Version, day(r.Secret.UpdatedAt), grantDetail(r.Secret.Grant))
+			app.Out.Printf("%s, version %d, set %s\n%s\n", r.Secret.Name, r.Secret.Version, day(r.Secret.UpdatedAt), detail(r.Secret))
 			return nil
 		},
 	}, &cobra.Command{
@@ -271,7 +289,7 @@ func (a *App) putSecret(cmd *cobra.Command, c *api.Client, name string, body map
 		a.Out.Object("secret", r.Secret, map[string]any{"org": c.Org, "result": r.Result, "dry_run": false})
 		return nil
 	}
-	a.Out.Printf("%s %s for %s (version %d).\n%s\n", verb, name, c.Org, r.Secret.Version, grantDetail(r.Secret.Grant))
+	a.Out.Printf("%s %s for %s (version %d).\n%s\n", verb, name, c.Org, r.Secret.Version, detail(r.Secret))
 	return nil
 }
 
@@ -316,13 +334,27 @@ func (a *App) readSecretBytes(file, prompt string) ([]byte, error) {
 	return value, nil
 }
 
+func usedBy(s secret) string {
+	if s.Model != nil {
+		return s.Model.Harness + " agents (" + kindLabel(s.Kind) + ")"
+	}
+	return grantSummary(s.Grant)
+}
+
+func detail(s secret) string {
+	if s.Model != nil {
+		return "  the model credential of " + s.Model.Harness + " agents, sent to its API at egress (" + kindLabel(s.Kind) + ")"
+	}
+	return grantDetail(s.Grant)
+}
+
 func grantSummary(g map[string]any) string {
 	var uses []string
 	if g["mount"] == true {
 		uses = append(uses, "mount")
 	}
 	if e, ok := g["egress"].(map[string]any); ok {
-		uses = append(uses, "egress "+joinAny(e["hosts"]))
+		uses = append(uses, joinAny(e["for"])+" egress "+joinAny(e["hosts"]))
 	}
 	if i, ok := g["images"].(map[string]any); ok {
 		uses = append(uses, "images "+joinAny(i["registries"]))
@@ -349,7 +381,7 @@ func grantDetail(g map[string]any) string {
 		if u, ok := e["username"].(string); ok {
 			how = "basic auth as " + u
 		}
-		lines = append(lines, "  sent to "+joinAny(e["hosts"])+" in "+how)
+		lines = append(lines, "  added to "+joinAny(e["for"])+"' requests to "+joinAny(e["hosts"])+", in "+how)
 	}
 	if i, ok := g["images"].(map[string]any); ok {
 		lines = append(lines, fmt.Sprintf("  pulls images from %s as %v", joinAny(i["registries"]), i["username"]))

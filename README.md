@@ -51,7 +51,7 @@ done, for example a seeded database.
 Give the organization model access, and wait for it to be ready:
 
 ```bash
-bree models set anthropic        # paste an API key, or a token from `claude setup-token`
+bree secrets set anthropic       # paste an API key, or a token from `claude setup-token`
 bree orgs show --wait
 ```
 

@@ -24,4 +24,4 @@ Go, built as a single static binary.
 
 ## Status
 
-From a fresh install to talking with Bree, all from the CLI: `auth`, `profile`, `orgs` (with `show --wait` and `retry`), `members`, `invites`, `models`, `environments validate`, `git` (connections, repositories, push rules and builds), `slack` (the app, connecting a workspace, linking an account), `secrets` (with grants, and `builds approve`), `conversations` and `tasks`. See the statuses in [docs/design.md](docs/design.md).
+From a fresh install to talking with Bree, all from the CLI: `auth`, `profile`, `orgs` (with `show --wait` and `retry`), `members`, `invites`, `environments validate`, `git` (connections, repositories, push rules and builds), `slack` (the app, connecting a workspace, linking an account), `secrets` (model credentials and the organization's own, with grants, and `builds approve`), `conversations` and `tasks`. See the statuses in [docs/design.md](docs/design.md).

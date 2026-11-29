@@ -92,7 +92,7 @@ Needs the setup scope: bree auth login --setup`,
 			if r.Result == "created" {
 				app.Out.Printf("Created %s (%s). You're its owner, @%s.\n", r.Organization.Name, r.Organization.Slug, r.Organization.Handle)
 				app.Out.Println("\nNext:")
-				app.Out.Println("  bree models set anthropic          give it model access")
+				app.Out.Println("  bree secrets set anthropic         give it model access")
 				app.Out.Println("  bree orgs show --wait              wait for its runtime")
 				app.Out.Println("  bree invites create --email <x>    invite your team")
 			} else {

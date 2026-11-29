@@ -99,12 +99,12 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(200, map[string]any{"secret": map[string]any{"name": "seed-key", "version": 2, "grant": body["grant"]}, "result": "set"})
 			case "/api/v0/builds/b1/approve":
 				reply(202, map[string]any{"build": map[string]any{"id": "b2", "status": "building"}})
-			case "/api/v0/models/anthropic":
-				if body["credential"] != "sk-ant-oat01-secret" {
+			case "/api/v0/secrets/anthropic":
+				if body["value_base64"] != base64.StdEncoding.EncodeToString([]byte("sk-ant-oat01-secret")) || body["grant"] != nil {
 					reply(422, map[string]string{"error": "invalid", "message": "bad credential"})
 					return
 				}
-				reply(200, map[string]any{"model": map[string]string{"provider": "anthropic", "kind": "anthropic_oauth_token"}})
+				reply(200, map[string]any{"secret": map[string]any{"name": "anthropic", "kind": "anthropic_oauth_token", "version": 1, "model": map[string]string{"harness": "claude-code"}}, "result": "set"})
 			case "/api/v0/slack/app":
 				if body["configuration_token"] != "xoxe.xoxp-1-secret" {
 					reply(422, map[string]string{"error": "invalid", "message": "bad token"})
@@ -348,14 +348,14 @@ func TestModelCredentialsComeFromStdinAndNeverEcho(t *testing.T) {
 	srv := setup(t, f)
 	run(t, "auth", "login", "--server", srv.URL)
 
-	r := runWithStdin(t, "sk-ant-oat01-secret\n", "models", "set", "anthropic")
+	r := runWithStdin(t, "sk-ant-oat01-secret\n", "secrets", "set", "anthropic")
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.err)
 	}
 	if strings.Contains(r.stdout+r.err, "sk-ant-oat01-secret") {
 		t.Fatal("the credential was echoed")
 	}
-	if r := runWithStdin(t, "", "models", "set", "anthropic"); r.code != clierr.ExitUsage {
+	if r := runWithStdin(t, "", "secrets", "set", "anthropic"); r.code != clierr.ExitUsage {
 		t.Fatalf("empty stdin: exit %d", r.code)
 	}
 }
@@ -525,7 +525,7 @@ func TestSecretsGoInFromStdinWithTheirGrant(t *testing.T) {
 	srv := setup(t, f)
 	run(t, "auth", "login", "--server", srv.URL)
 
-	r := runWithStdin(t, "correct-horse\n", "secrets", "set", "seed-key", "--mount", "--egress-host", "npm.example.com", "--header", "Authorization", "--prefix", "Bearer ", "--repository", "acme/api")
+	r := runWithStdin(t, "correct-horse\n", "secrets", "set", "seed-key", "--mount", "--egress-host", "npm.example.com", "--for", "builds,agents", "--header", "Authorization", "--prefix", "Bearer ", "--repository", "acme/api")
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.err)
 	}
@@ -537,7 +537,7 @@ func TestSecretsGoInFromStdinWithTheirGrant(t *testing.T) {
 		t.Errorf("value: %v", body["value_base64"])
 	}
 	grant, _ := json.Marshal(body["grant"])
-	if string(grant) != `{"egress":{"header":"Authorization","hosts":["npm.example.com"],"prefix":"Bearer "},"mount":true,"repositories":["acme/api"]}` {
+	if string(grant) != `{"egress":{"for":["builds","agents"],"header":"Authorization","hosts":["npm.example.com"],"prefix":"Bearer "},"mount":true,"repositories":["acme/api"]}` {
 		t.Errorf("grant: %s", grant)
 	}
 	if !strings.Contains(r.stdout, `"result":"set"`) {
@@ -550,8 +550,11 @@ func TestSecretsGoInFromStdinWithTheirGrant(t *testing.T) {
 	if g, ok := f.bodies["PUT /api/v0/secrets/seed-key"]["grant"]; !ok || g != nil {
 		t.Errorf("--none sends a null grant: %v", f.bodies["PUT /api/v0/secrets/seed-key"])
 	}
-	if r := runWithStdin(t, "x\n", "secrets", "set", "seed-key", "--egress-host", "a.example.com"); r.code != clierr.ExitUsage {
+	if r := runWithStdin(t, "x\n", "secrets", "set", "seed-key", "--egress-host", "a.example.com", "--for", "builds"); r.code != clierr.ExitUsage {
 		t.Errorf("an egress host without a header: exit %d", r.code)
+	}
+	if r := runWithStdin(t, "x\n", "secrets", "set", "seed-key", "--egress-host", "a.example.com", "--header", "X"); r.code != clierr.ExitUsage || !strings.Contains(r.err, "--for") {
+		t.Errorf("an egress host without --for: exit %d %s", r.code, r.err)
 	}
 
 	r = run(t, "builds", "approve", "b1", "--secret", "seed-key")

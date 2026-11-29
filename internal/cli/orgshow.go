@@ -16,8 +16,11 @@ type orgStatus struct {
 		Template string `json:"template"`
 		Error    string `json:"error"`
 	} `json:"runtime"`
-	Models []model `json:"models"`
-	Ready  bool    `json:"ready"`
+	Models []struct {
+		Provider string `json:"provider"`
+		Kind     string `json:"kind"`
+	} `json:"models"`
+	Ready bool `json:"ready"`
 }
 
 func orgsShowCmd(app *App) *cobra.Command {
@@ -95,9 +98,9 @@ func printOrg(app *App, s *orgStatus) {
 	case s.Ready:
 		app.Out.Println("\nReady. Talk to Bree: bree conversations new --message \"hello\"")
 	case len(s.Models) == 0 && o.Role == "owner":
-		app.Out.Println("\nNext, give it model access: bree models set anthropic")
+		app.Out.Println("\nNext, give it model access: bree secrets set anthropic")
 	case len(s.Models) == 0:
-		app.Out.Println("\nIt has no model access yet; an owner can add it: bree models set anthropic")
+		app.Out.Println("\nIt has no model access yet; an owner can add it: bree secrets set anthropic")
 	case s.Runtime.Status == "failed" && o.Role == "owner":
 		app.Out.Println("\nRetry with: bree orgs retry")
 	case s.Runtime.Status != "ready":
