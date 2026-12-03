@@ -60,7 +60,7 @@ Then talk to Bree:
 ```bash
 bree conversations new --message "what can you do?"
 bree conversations say <id> "please bump our dependencies"
-bree tasks watch <task id>       # follow the work she hands off
+bree tasks watch <task id>       # follow the work it hands off
 bree tasks say <task id> "use the latest minor versions only"
 ```
 

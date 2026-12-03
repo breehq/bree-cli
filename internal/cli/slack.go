@@ -37,7 +37,7 @@ func slackCmd(app *App) *cobra.Command {
 		Long: `Bree lives in Slack through one app per install. An instance admin creates it
 (bree slack app create), an owner connects the organization's workspace
 (bree slack connect), and each person links their Slack account the first
-time they talk to her there.`,
+time they talk to Bree there.`,
 	}
 	appCmd := &cobra.Command{Use: "app", Short: "The install's Slack app"}
 	appCmd.AddCommand(slackAppCreateCmd(app))

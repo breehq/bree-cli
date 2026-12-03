@@ -65,7 +65,7 @@ func newRoot(app *App) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "bree",
 		Short:         "Bree, from your terminal",
-		Long:          "Bree is your team's AI agent. This is her command-line interface: set up Bree, manage who's in your organization, and work with her.",
+		Long:          "Bree is your team's AI agent. This is its command-line interface: set up Bree, manage who's in your organization, and work with it.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {

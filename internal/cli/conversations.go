@@ -33,8 +33,8 @@ func conversationsCmd(app *App) *cobra.Command {
 		Aliases: []string{"convo", "c"},
 		Short:   "Talk with Bree",
 		Long: `A conversation is you (and anyone else in your organization) talking with Bree.
-She answers, and hands bigger work to tasks that run in their own workspaces;
-she tells you when they're done.`,
+Bree answers, and hands bigger work to tasks that run in their own workspaces;
+it tells you when they're done.`,
 	}
 	cmd.AddCommand(convNewCmd(app), convListCmd(app), convShowCmd(app), convSayCmd(app), convWatchCmd(app))
 	return cmd
@@ -163,8 +163,8 @@ func convSayCmd(app *App) *cobra.Command {
 	var noWait bool
 	cmd := &cobra.Command{
 		Use:   "say <id> <message...>",
-		Short: "Send Bree a message and wait for her reply",
-		Long:  "Send Bree a message in a conversation, then print her reply as it arrives. A message of \"-\" is read from stdin.",
+		Short: "Send Bree a message and wait for its reply",
+		Long:  "Send Bree a message in a conversation, then print its reply as it arrives. A message of \"-\" is read from stdin.",
 		Example: `  bree conversations say 01a2… "can you bump our dependencies?"
   git diff | bree conversations say 01a2… -`,
 		Args: usageArgs(cobra.MinimumNArgs(2)),
