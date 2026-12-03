@@ -102,3 +102,8 @@ machine-readable output; sign-in then streams `authorize` and `logged_in` events
 
 Credentials go in the OS keychain, or a 0600 file under `~/.config/bree/`
 where there's none. `BREE_TOKEN` overrides both.
+
+## License
+
+[PolyForm Shield 1.0.0](LICENSE.md): you may use, change and run Bree for
+any purpose except providing a product that competes with it.
