@@ -1,8 +1,23 @@
 # bree-cli
 
-Bree's command-line interface.
+`bree`, Bree's command-line interface, for people and for their agents.
 
-Part of [Bree](https://github.com/breehq/bree). The vision, architecture and decisions live in the home repo, and this repo is cloned into it as `cli/` by `bin/bootstrap`.
+It's part of [Bree](https://github.com/breehq/bree). The vision, architecture
+and decisions live in the home repo, and this repo is cloned into it as `cli/`
+by `bin/bootstrap`.
+
+Bree is agent-first and CLI first
+([ADR 0010](https://github.com/breehq/bree/blob/main/docs/decisions/0010-cli-first.md)):
+every capability is a function of [`bree-core`](https://github.com/breehq/bree-core)'s
+public API and MCP, and the CLI can do it before any web UI can, from
+installing Bree to talking with it. The CLI is an ordinary client of that
+API, signed in as a person like any other. It has no database access, no
+admin back door and no endpoints of its own: when it needs something, the API
+gets it. So anything you can do here, your own agents can do too, and every
+command takes `--json` for them.
+
+It's a single static Go binary, and the only credential it ever holds is your
+own Bree token.
 
 The target design is [docs/design.md](docs/design.md).
 
