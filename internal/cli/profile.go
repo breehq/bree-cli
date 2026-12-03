@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/benjaminwood/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/clierr"
 	"github.com/spf13/cobra"
 )
 

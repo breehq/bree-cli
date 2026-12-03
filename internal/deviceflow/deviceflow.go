@@ -14,10 +14,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/benjaminwood/bree-cli/internal/api"
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/credentials"
-	"github.com/benjaminwood/bree-cli/internal/redact"
+	"github.com/breehq/bree-cli/internal/api"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/credentials"
+	"github.com/breehq/bree-cli/internal/redact"
 )
 
 // Hold is how long each token request asks the server to wait for a decision.

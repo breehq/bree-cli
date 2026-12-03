@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benjaminwood/bree-cli/internal/api"
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/config"
-	"github.com/benjaminwood/bree-cli/internal/credentials"
-	"github.com/benjaminwood/bree-cli/internal/deviceflow"
-	"github.com/benjaminwood/bree-cli/internal/output"
+	"github.com/breehq/bree-cli/internal/api"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/config"
+	"github.com/breehq/bree-cli/internal/credentials"
+	"github.com/breehq/bree-cli/internal/deviceflow"
+	"github.com/breehq/bree-cli/internal/output"
 )
 
 // App is what every command shares: flags, config, credentials and output.

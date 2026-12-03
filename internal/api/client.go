@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/version"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/version"
 )
 
 // Session supplies the access token and renews it when the server rejects it.

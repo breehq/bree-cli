@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/benjaminwood/bree-cli/internal/cli"
+	"github.com/breehq/bree-cli/internal/cli"
 )
 
 func main() {

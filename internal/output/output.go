@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/redact"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/redact"
 	"golang.org/x/term"
 )
 

@@ -12,7 +12,7 @@ Where a decision needs something from the core, it's listed again under [What th
 
 ## Principles
 
-- **The CLI is Bree's first human interface** ([ADR 0010](https://github.com/benjaminwood/bree/blob/main/docs/decisions/0010-cli-first.md)). Anything a future web UI could do, the CLI does first.
+- **The CLI is Bree's first human interface** ([ADR 0010](https://github.com/breehq/bree/blob/main/docs/decisions/0010-cli-first.md)). Anything a future web UI could do, the CLI does first.
 - **It uses the public API only,** authenticated as a principal like any other client. It gets no special endpoints and no backdoor.
 - **It's for people and for agents equally.** Every prompt can be answered with a flag, every command has machine-readable output, and every outcome has a stable exit code.
 - **Fail closed and say how to fix it.** A refusal names the exact command that fixes it.

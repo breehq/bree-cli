@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/benjaminwood/bree-cli/internal/config"
-	"github.com/benjaminwood/bree-cli/internal/redact"
+	"github.com/breehq/bree-cli/internal/config"
+	"github.com/breehq/bree-cli/internal/redact"
 	"github.com/zalando/go-keyring"
 )
 

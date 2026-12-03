@@ -1,4 +1,4 @@
-module github.com/benjaminwood/bree-cli
+module github.com/breehq/bree-cli
 
 go 1.26.0
 

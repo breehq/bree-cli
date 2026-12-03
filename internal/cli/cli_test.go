@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/benjaminwood/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/clierr"
 	"github.com/zalando/go-keyring"
 )
 

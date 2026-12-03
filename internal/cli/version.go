@@ -3,7 +3,7 @@ package cli
 import (
 	"runtime"
 
-	"github.com/benjaminwood/bree-cli/internal/version"
+	"github.com/breehq/bree-cli/internal/version"
 	"github.com/spf13/cobra"
 )
 

@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/benjaminwood/bree-cli/internal/api"
+	"github.com/breehq/bree-cli/internal/api"
 	"github.com/spf13/cobra"
 )
 

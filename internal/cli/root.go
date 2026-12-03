@@ -11,10 +11,10 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/config"
-	"github.com/benjaminwood/bree-cli/internal/credentials"
-	"github.com/benjaminwood/bree-cli/internal/output"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/config"
+	"github.com/breehq/bree-cli/internal/credentials"
+	"github.com/breehq/bree-cli/internal/output"
 	"github.com/spf13/cobra"
 )
 

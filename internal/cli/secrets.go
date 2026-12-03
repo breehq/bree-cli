@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/benjaminwood/bree-cli/internal/api"
-	"github.com/benjaminwood/bree-cli/internal/clierr"
-	"github.com/benjaminwood/bree-cli/internal/redact"
+	"github.com/breehq/bree-cli/internal/api"
+	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/redact"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
