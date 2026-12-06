@@ -50,6 +50,12 @@ func (a *App) profile() (string, *config.Profile, error) {
 	if !ok {
 		return "", nil, clierr.Usage("no profile %q; see: bree profile list", name)
 	}
+	// $BREE_SERVER sends this run's requests elsewhere, such as a proxy in front of the same core.
+	if s := os.Getenv("BREE_SERVER"); s != "" {
+		o := *p
+		o.Server = s
+		return name, &o, nil
+	}
 	return name, p, nil
 }
 

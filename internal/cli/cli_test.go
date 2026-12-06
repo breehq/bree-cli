@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/breehq/bree-cli/internal/clierr"
@@ -217,6 +218,7 @@ func setup(t *testing.T, f *fakeCore) *httptest.Server {
 	t.Setenv("BREE_TOKEN", "")
 	t.Setenv("BREE_ORG", "")
 	t.Setenv("BREE_PROFILE", "")
+	t.Setenv("BREE_SERVER", "")
 	srv := httptest.NewServer(f.handler(t))
 	t.Cleanup(srv.Close)
 	return srv
@@ -295,6 +297,32 @@ func TestA401RefreshesOnceAndRetries(t *testing.T) {
 	m := lines(t, r.stdout)[0]
 	if m["org"] != "acme" {
 		t.Fatalf("expected the only organization to be chosen: %v", m)
+	}
+}
+
+func TestBreeServerOverridesTheProfilesServerForOneRun(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme", "role": "owner"}}}
+	srv := setup(t, f)
+	if r := run(t, "auth", "login", "--server", srv.URL); r.code != 0 {
+		t.Fatalf("login: %s", r.err)
+	}
+	var viaOther atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		viaOther.Add(1)
+		f.handler(t).ServeHTTP(w, r)
+	}))
+	t.Cleanup(other.Close)
+
+	t.Setenv("BREE_SERVER", other.URL)
+	if r := run(t, "members", "list"); r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if viaOther.Load() == 0 {
+		t.Fatal("no request went to BREE_SERVER")
+	}
+	cfg, _ := os.ReadFile(filepath.Join(os.Getenv("BREE_CONFIG_DIR"), "config.toml"))
+	if strings.Contains(string(cfg), other.URL) || !strings.Contains(string(cfg), srv.URL) {
+		t.Fatalf("BREE_SERVER was saved to the profile: %s", cfg)
 	}
 }
 

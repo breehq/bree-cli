@@ -101,4 +101,6 @@ containers) it prints the link instead. Add `--json` to any command for
 machine-readable output; sign-in then streams `authorize` and `logged_in` events.
 
 Credentials go in the OS keychain, or a 0600 file under `~/.config/bree/`
-where there's none. `BREE_TOKEN` overrides both.
+where there's none. `BREE_TOKEN` overrides both. `BREE_SERVER` sends one run's
+requests to another URL for the same core, such as a proxy in front of its
+nodes, with the profile's credentials.
