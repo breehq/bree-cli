@@ -21,9 +21,25 @@ own Bree token.
 
 The target design is [docs/design.md](docs/design.md).
 
+## Install
+
+On macOS or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/breehq/bree-cli/main/install.sh | sh
+```
+
+It installs the latest release to `~/.local/bin` after checking its checksum
+(`BREE_VERSION=v0.1.0` picks a release, `BREE_BIN_DIR` the directory). Each
+[release](https://github.com/breehq/bree-cli/releases) also has archives for
+Windows, a `checksums.txt`, and build provenance you can check with
+`gh attestation verify <archive> --repo breehq/bree-cli`.
+
+A tag `v*` publishes a release.
+
 ## Build and test
 
-Go 1.26 or later (`nix develop` provides it).
+Go 1.26 or later.
 
 ```bash
 CGO_ENABLED=0 go build ./cmd/bree
