@@ -90,7 +90,7 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 			}
 			switch r.URL.Path {
 			case "/api/v0/me":
-				reply(200, map[string]any{"user": map[string]string{"id": "u1", "name": "Ada"}, "emails": []string{"ada@acme.test"},
+				reply(200, map[string]any{"user": map[string]string{"id": "u1", "name": "Ada"}, "emails": []string{"ada@acme.test"}, "web_url": "https://bree.example.test",
 					"instance_admin": true, "memberships": f.orgs, "session": map[string]any{"scopes": []string{"read", "write"}}})
 			case "/api/v0/me/invitations":
 				reply(200, map[string]any{"invitations": []any{}})
@@ -413,8 +413,12 @@ func TestSlackAppTokenComesFromStdinAndLinksPointAtTheCore(t *testing.T) {
 	if r := run(t, "slack", "connect"); !strings.Contains(r.stdout, "http://core/slack/install?org=acme") {
 		t.Fatalf("connect: %s %s", r.stdout, r.err)
 	}
-	if r := run(t, "slack", "link"); !strings.Contains(r.stdout, srv.URL+"/slack/link?team=T1") {
+	// Links open in a browser, at the server's public URL rather than the CLI's address for it.
+	if r := run(t, "slack", "link"); !strings.Contains(r.stdout, "https://bree.example.test/slack/link?team=T1") {
 		t.Fatalf("link: %s %s", r.stdout, r.err)
+	}
+	if r := run(t, "auth", "link", "github"); !strings.Contains(r.stdout, "https://bree.example.test/link/github") {
+		t.Fatalf("auth link: %s %s", r.stdout, r.err)
 	}
 }
 

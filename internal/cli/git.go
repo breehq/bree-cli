@@ -38,11 +38,11 @@ requests. Without a link, that work fails rather than being done as Bree.`,
 		Example: `  bree auth link github`,
 		Args:    usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, p, err := app.profile()
+			c, s, err := app.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			link := strings.TrimRight(p.Server, "/") + "/link/" + url.PathEscape(args[0])
+			link := webURL(cmd.Context(), c, s.server) + "/link/" + url.PathEscape(args[0])
 			opened := false
 			if !noBrowser && browser.Disabled() == "" {
 				opened = browser.Open(link)

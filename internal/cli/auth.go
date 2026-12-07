@@ -276,6 +276,7 @@ type meResponse struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"user"`
+	WebURL        string       `json:"web_url"`
 	Emails        []string     `json:"emails"`
 	Identities    []any        `json:"identities"`
 	InstanceAdmin bool         `json:"instance_admin"`
@@ -286,6 +287,15 @@ type meResponse struct {
 		Scopes    []string `json:"scopes"`
 		ExpiresAt string   `json:"expires_at"`
 	} `json:"session"`
+}
+
+// webURL is where a browser reaches the server: its public URL, which can differ
+// from the address this CLI uses.
+func webURL(ctx context.Context, c *api.Client, server string) string {
+	if me, err := fetchMe(ctx, c); err == nil && me.WebURL != "" {
+		return strings.TrimRight(me.WebURL, "/")
+	}
+	return strings.TrimRight(server, "/")
 }
 
 func fetchMe(ctx context.Context, c *api.Client) (*meResponse, error) {

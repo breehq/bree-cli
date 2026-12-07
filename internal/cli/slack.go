@@ -216,7 +216,7 @@ id, the organization's only workspace is used.`,
 				}
 				team = r.Connections[0].TeamID
 			}
-			link := strings.TrimRight(c.Server, "/") + "/slack/link?team=" + url.QueryEscape(team)
+			link := webURL(cmd.Context(), c, c.Server) + "/slack/link?team=" + url.QueryEscape(team)
 			return openLink(app, link, "Link your Slack account", noBrowser)
 		},
 	}
