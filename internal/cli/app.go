@@ -28,6 +28,26 @@ type App struct {
 	ProfileFlag string
 	OrgFlag     string
 	JSON        bool
+
+	// statusShown is whether the terminal's last line is a status that the next output replaces.
+	statusShown bool
+}
+
+// status shows s on a line that the next status, or any output, replaces.
+// People see it; programs, which get JSON, don't.
+func (a *App) status(s string) {
+	if a.Out.JSON {
+		return
+	}
+	fmt.Fprintf(a.Out.Out, "\r\033[K%s", a.Out.Dim(s))
+	a.statusShown = true
+}
+
+func (a *App) clearStatus() {
+	if a.statusShown {
+		fmt.Fprint(a.Out.Out, "\r\033[K")
+		a.statusShown = false
+	}
 }
 
 // profileName picks the profile: --profile, then $BREE_PROFILE, then the current one.

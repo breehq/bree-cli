@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -308,12 +309,13 @@ return at once if the agent has nothing to do.`,
 				return err
 			}
 			path := "/tasks/" + args[0] + "/events"
-			if !untilIdle {
-				return app.follow(cmd.Context(), c, path, after, "")
-			}
 			var t task
 			if err := c.Get(cmd.Context(), "/tasks/"+args[0], &t); err != nil {
 				return api.CLIError(err)
+			}
+			app.awaitWorkspace(cmd.Context(), c, t)
+			if !untilIdle {
+				return app.follow(cmd.Context(), c, path, after, "")
 			}
 			if (t.CurrentRun == nil || t.CurrentRun.Status != "running") && t.PendingMessages == 0 {
 				if app.Out.JSON {
@@ -332,6 +334,21 @@ return at once if the agent has nothing to do.`,
 	cmd.Flags().Int64Var(&after, "after", 0, "start after this event (0 replays everything)")
 	cmd.Flags().BoolVar(&untilIdle, "until-idle", false, "return when the work in progress ends")
 	return cmd
+}
+
+// awaitWorkspace shows what a working task waits for before its agent
+// works: its build, then its workspace being set up.
+func (a *App) awaitWorkspace(ctx context.Context, c *api.Client, t task) {
+	if t.Status != "working" {
+		return
+	}
+	building := t.Build != nil && (t.Build.Status == "building" || t.Build.Status == "warming")
+	if building {
+		a.followTaskBuild(ctx, c, *t.Build)
+	}
+	if building || t.Sandbox == "pending" {
+		a.status("setting up the workspace…")
+	}
 }
 
 func sourceName(source string) string {
@@ -417,6 +434,11 @@ listed so you can continue one with "bree tasks say", or start anyway with --new
 			if noWait {
 				return nil
 			}
+			var status task
+			if err := c.Get(cmd.Context(), "/tasks/"+t.ID, &status); err != nil {
+				return api.CLIError(err)
+			}
+			app.awaitWorkspace(cmd.Context(), c, status)
 			return app.follow(cmd.Context(), c, "/tasks/"+t.ID+"/events", 0, t.MessageID)
 		},
 	}

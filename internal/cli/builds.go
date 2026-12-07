@@ -419,3 +419,94 @@ func short(commit string) string {
 	}
 	return commit
 }
+
+// buildProgress is where a running build is, on one line.
+type buildProgress struct {
+	id, environment string
+	running         map[string]bool
+	done            int
+	warming         bool
+}
+
+func (p *buildProgress) apply(e buildEvent) {
+	switch e.Event {
+	case "step":
+		switch e.Status {
+		case "running":
+			p.running[e.Step] = true
+		case "done", "cached":
+			delete(p.running, e.Step)
+			p.done++
+		case "failed":
+			delete(p.running, e.Step)
+		}
+	case "warming":
+		p.warming = true
+	}
+}
+
+// line reads "building demo: seed (2 steps done) · bree builds follow <id>".
+func (p *buildProgress) line() string {
+	now := "starting"
+	switch {
+	case p.warming:
+		now = "booting its workspace"
+	case len(p.running) > 0:
+		names := make([]string, 0, len(p.running))
+		for n := range p.running {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		now = strings.Join(names, ", ")
+	case p.done > 0:
+		now = "between steps"
+	}
+	count := ""
+	switch p.done {
+	case 0:
+	case 1:
+		count = " (1 step done)"
+	default:
+		count = fmt.Sprintf(" (%d steps done)", p.done)
+	}
+	return fmt.Sprintf("building %s: %s%s · bree builds follow %s", p.environment, now, count, p.id)
+}
+
+// followTaskBuild shows a task's build until it ends: on one updating line
+// for people, as build.* events for programs. The task waits for it anyway,
+// so a lost stream only ends the display.
+func (a *App) followTaskBuild(ctx context.Context, c *api.Client, b taskBuild) {
+	p := &buildProgress{id: b.ID, environment: b.Environment, running: map[string]bool{}}
+	a.status(p.line())
+	err := c.GetStream(ctx, "/builds/"+url.PathEscape(b.ID)+"/events", func(line json.RawMessage) bool {
+		var e buildEvent
+		if json.Unmarshal(line, &e) != nil {
+			return false
+		}
+		if a.Out.JSON {
+			var m map[string]any
+			_ = json.Unmarshal(line, &m)
+			delete(m, "event")
+			a.Out.Event("build."+e.Event, m)
+			return e.Event == "build"
+		}
+		p.apply(e)
+		switch e.Event {
+		case "ready":
+			a.clearStatus()
+			a.Out.Printf("%s %s\n", a.Out.Dim("✓ built"), b.Environment)
+		case "failed":
+			a.clearStatus()
+			a.Out.Printf("✗ the %s build failed: %s\n", b.Environment, firstNonEmpty(e.Message, "see bree builds follow "+b.ID))
+		case "build":
+			return true
+		default:
+			a.status(p.line())
+		}
+		return false
+	})
+	if err != nil && ctx.Err() == nil {
+		a.clearStatus()
+		a.Out.Note("%s", a.Out.Dim("stopped following the build: "+api.CLIError(err).Error()))
+	}
+}

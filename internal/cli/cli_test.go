@@ -29,6 +29,7 @@ type fakeCore struct {
 	orgs         []map[string]string
 	requests     []string
 	idle         bool
+	building     bool
 	bodies       map[string]map[string]any
 }
 
@@ -188,12 +189,17 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				if f.idle {
 					run["status"] = "completed"
 				}
-				reply(200, map[string]any{
+				t := map[string]any{
 					"id": "t1", "title": "Bump deps", "status": "working", "runs": 1, "current_run": run,
-					"pending_messages": 0, "last_seq": 1,
+					"pending_messages": 0, "last_seq": 1, "sandbox": "ready",
 					"recent_runs": []map[string]any{{"id": "r1", "status": run["status"]}},
 					"messages":    []map[string]any{{"id": "m1", "from": "Bob", "via": "direct", "status": "inserted", "run_id": "r1", "body": "go left"}},
-				})
+				}
+				if f.building {
+					t["sandbox"] = "pending"
+					t["build"] = map[string]any{"id": "b1", "environment": "demo", "status": "building"}
+				}
+				reply(200, t)
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
 					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
@@ -630,5 +636,57 @@ func TestAnInvitationGivesItsLinkAndCanBeSentInSlack(t *testing.T) {
 	}
 	if !strings.Contains(r.stdout, "http://core/invite/bi_link") {
 		t.Errorf("the link is still given: %s", r.stdout)
+	}
+}
+
+func TestFollowingATaskShowsItsBuildFirst(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}, building: true}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	for _, args := range [][]string{
+		{"tasks", "start", "acme/api", "--new", "fix", "the", "build"},
+		{"tasks", "watch", "t1", "--until-idle"},
+	} {
+		r := run(t, args...)
+		if r.code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, r.code, r.err)
+		}
+		var events []string
+		for _, e := range lines(t, r.stdout) {
+			if e["event"] != "agent_event" || events[len(events)-1] != "agent_event" {
+				events = append(events, e["event"].(string))
+			}
+		}
+		want := "[build.started build.step build.build agent_event]"
+		if args[1] == "start" {
+			want = "[started " + want[1:]
+		}
+		if fmt.Sprint(events) != want {
+			t.Fatalf("%v: events %v, want %s", args, events, want)
+		}
+	}
+}
+
+func TestABuildsProgressFitsOnOneLine(t *testing.T) {
+	p := &buildProgress{id: "b1", environment: "demo", running: map[string]bool{}}
+	if got := p.line(); got != "building demo: starting · bree builds follow b1" {
+		t.Fatalf("line: %q", got)
+	}
+	for _, e := range []buildEvent{
+		{Event: "step", Step: "postgres", Status: "running"},
+		{Event: "step", Step: "postgres", Status: "done"},
+		{Event: "step", Step: "tools", Status: "cached"},
+		{Event: "step", Step: "seed", Status: "running"},
+		{Event: "log", Step: "seed", Output: "inserting"},
+	} {
+		p.apply(e)
+	}
+	if got := p.line(); got != "building demo: seed (2 steps done) · bree builds follow b1" {
+		t.Fatalf("line: %q", got)
+	}
+	p.apply(buildEvent{Event: "warming"})
+	if got := p.line(); !strings.Contains(got, "booting its workspace") {
+		t.Fatalf("line: %q", got)
 	}
 }

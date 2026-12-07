@@ -81,6 +81,7 @@ func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after
 			if misses++; misses > 5 {
 				return api.CLIError(err)
 			}
+			a.clearStatus()
 			a.Out.Note("%s", a.Out.Dim("connection dropped; reconnecting…"))
 			time.Sleep(time.Second)
 		default:
@@ -151,6 +152,7 @@ func (a *App) render(e api.Event) {
 		a.Out.Event("agent_event", map[string]any{"seq": e.Seq, "type": e.Type, "run_id": e.RunID, "at": e.At, "data": data})
 		return
 	}
+	a.clearStatus()
 	en := parse(e)
 	switch {
 	case e.Type == "harness_started" && en.Resumed:
