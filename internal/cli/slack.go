@@ -75,18 +75,27 @@ Needs the setup scope: bree auth login --setup`,
 				return clierr.Usage("that isn't an app configuration token (they start with xoxe.xoxp-)")
 			}
 			var r struct {
-				App slackApp `json:"app"`
+				App    slackApp `json:"app"`
+				Events struct {
+					Verified bool   `json:"verified"`
+					Error    string `json:"error,omitempty"`
+				} `json:"events_url"`
 			}
 			body := map[string]string{"configuration_token": token, "name": name}
 			if err := c.Post(cmd.Context(), "/slack/app", body, &r); err != nil {
 				return api.CLIError(err)
 			}
 			if app.Out.JSON {
-				app.Out.Object("app", r.App, nil)
+				app.Out.Object("app", r.App, map[string]any{"events_url": r.Events})
 				return nil
 			}
 			app.Out.Printf("✓ created the Slack app %s (%s)\n", app.Out.Bold(r.App.Name), r.App.AppID)
-			app.Out.Note("%s", "Next, at https://api.slack.com/apps/"+r.App.AppID+"/event-subscriptions, verify the Request URL; then an owner runs: bree slack connect")
+			if r.Events.Verified {
+				app.Out.Printf("✓ Slack verified its events URL\n")
+			} else {
+				app.Out.Printf("! Slack couldn't verify its events URL (%s). Check that the webhook URL is public, then click Retry at https://api.slack.com/apps/%s/event-subscriptions\n", r.Events.Error, r.App.AppID)
+			}
+			app.Out.Note("%s", "Next, an owner runs: bree slack connect")
 			return nil
 		},
 	}
