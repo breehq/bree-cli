@@ -24,23 +24,31 @@ func invitesCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "invites",
 		Short: "Invite people, and accept invitations",
-		Long: `Invitations name an email address. The person signs up (bree auth signup)
-with an account that has verified that email, then accepts. No email is sent:
-tell them yourself.`,
+		Long: `Invitations name an email address. Each has a link: whoever opens it signs
+in with an account that has verified that email, and joins. Share the link, or
+have Bree send it in Slack (--slack). No email is sent.`,
 	}
 	cmd.AddCommand(invitesCreateCmd(app), invitesListCmd(app), invitesRevokeCmd(app), invitesReceivedCmd(app), invitesAcceptCmd(app))
 	return cmd
 }
 
 func invitesCreateCmd(app *App) *cobra.Command {
-	var email, role string
+	var email, role, slack string
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Invite someone to the organization (owners only)",
-		Long: `Invite someone by email. Inviting the same email again changes nothing.
+		Long: `Invite someone by email, and get the invitation's link to share. The link
+works once, for that email, until the invitation expires. Inviting the same
+email again keeps the invitation and gives it a new link; the old one stops
+working.
+
+--slack has Bree send the link to them in the organization's Slack workspace,
+named by @name or member id. Their Slack account proves nothing: they still
+sign in with the invited email.
 
 Needs the setup scope: bree auth login --setup`,
 		Example: `  bree invites create --email ana@example.com
+  bree invites create --email ana@example.com --slack @ana
   bree invites create --email lee@example.com --role owner --org acme`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -54,26 +62,39 @@ Needs the setup scope: bree auth login --setup`,
 			var r struct {
 				Invitation invitation `json:"invitation"`
 				Result     string     `json:"result"`
+				URL        string     `json:"url"`
+				Slack      *struct {
+					Status string `json:"status"`
+					User   string `json:"user"`
+					Error  string `json:"error"`
+				} `json:"slack"`
 			}
-			if err := c.Post(cmd.Context(), "/invitations", map[string]string{"email": email, "role": role}, &r); err != nil {
+			body := map[string]string{"email": email, "role": role}
+			if slack != "" {
+				body["slack"] = slack
+			}
+			if err := c.Post(cmd.Context(), "/invitations", body, &r); err != nil {
 				return api.CLIError(err)
 			}
 			if app.Out.JSON {
-				app.Out.Object("invitation", r.Invitation, map[string]any{"org": c.Org, "result": r.Result, "dry_run": false})
-				return nil
+				app.Out.Object("invitation", r.Invitation, map[string]any{"org": c.Org, "result": r.Result, "url": r.URL, "slack": r.Slack, "dry_run": false})
+				return slackFailed(r.Slack)
 			}
 			if r.Result == "created" {
 				app.Out.Printf("Invited %s to %s as %s.\n", r.Invitation.Email, c.Org, r.Invitation.Role)
 			} else {
-				app.Out.Printf("%s already has a pending invitation to %s. Nothing changed.\n", r.Invitation.Email, c.Org)
+				app.Out.Printf("%s already had a pending invitation to %s; it has a new link, and the old one no longer works.\n", r.Invitation.Email, c.Org)
 			}
-			app.Out.Println("\nNo email is sent. Tell them to run:")
-			app.Out.Printf("  bree auth signup --server %s\n  bree invites accept\n", c.Server)
-			return nil
+			app.Out.Printf("\nTheir link, which works once:\n  %s\n", r.URL)
+			if r.Slack != nil && r.Slack.Status == "sent" {
+				app.Out.Printf("\nBree sent it to %s in Slack.\n", slack)
+			}
+			return slackFailed(r.Slack)
 		},
 	}
 	cmd.Flags().StringVar(&email, "email", "", "their email address")
 	cmd.Flags().StringVar(&role, "role", "member", "member or owner")
+	cmd.Flags().StringVar(&slack, "slack", "", "also send the link in Slack to this person: @name or member id")
 	return cmd
 }
 
@@ -219,4 +240,16 @@ func invitesAcceptCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// The invitation stands either way; a Slack message that wasn't sent is still a failure to report.
+func slackFailed(s *struct {
+	Status string `json:"status"`
+	User   string `json:"user"`
+	Error  string `json:"error"`
+}) error {
+	if s != nil && s.Status == "failed" {
+		return clierr.New(clierr.ExitFailed, "slack_failed", "the invitation was made, but sending it in Slack failed: %s. Share the link instead", s.Error)
+	}
+	return nil
 }

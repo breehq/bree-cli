@@ -94,6 +94,15 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					"instance_admin": true, "memberships": f.orgs, "session": map[string]any{"scopes": []string{"read", "write"}}})
 			case "/api/v0/me/invitations":
 				reply(200, map[string]any{"invitations": []any{}})
+			case "/api/v0/invitations":
+				inv := map[string]any{"id": "i1", "email": body["email"], "role": "member", "status": "pending"}
+				out := map[string]any{"invitation": inv, "result": "created", "url": "http://core/invite/bi_link"}
+				if body["slack"] == "@ana" {
+					out["slack"] = map[string]any{"status": "sent", "user": "UANA"}
+				} else if body["slack"] != nil {
+					out["slack"] = map[string]any{"status": "failed", "error": "nobody in Acme goes by " + body["slack"].(string)}
+				}
+				reply(201, out)
 			case "/api/v0/orgs":
 				reply(200, map[string]any{"organizations": f.orgs})
 			case "/api/v0/secrets/seed-key":
@@ -591,5 +600,31 @@ func TestSecretsGoInFromStdinWithTheirGrant(t *testing.T) {
 	}
 	if got, _ := json.Marshal(f.bodies["POST /api/v0/builds/b1/approve"]); string(got) != `{"secrets":["seed-key"]}` {
 		t.Errorf("approve body: %s", got)
+	}
+}
+
+func TestAnInvitationGivesItsLinkAndCanBeSentInSlack(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "invites", "create", "--email", "ana@acme.test", "--slack", "@ana", "--json")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if f.bodies["POST /api/v0/invitations"]["slack"] != "@ana" {
+		t.Errorf("body: %v", f.bodies["POST /api/v0/invitations"])
+	}
+	out := lines(t, r.stdout)[0]
+	if out["url"] != "http://core/invite/bi_link" || out["slack"].(map[string]any)["status"] != "sent" {
+		t.Errorf("stdout: %s", r.stdout)
+	}
+
+	r = run(t, "invites", "create", "--email", "bo@acme.test", "--slack", "@bo", "--json")
+	if r.code != 1 || !strings.Contains(r.err, "sending it in Slack failed: nobody in Acme goes by @bo. Share the link instead") {
+		t.Errorf("exit %d: %s", r.code, r.err)
+	}
+	if !strings.Contains(r.stdout, "http://core/invite/bi_link") {
+		t.Errorf("the link is still given: %s", r.stdout)
 	}
 }

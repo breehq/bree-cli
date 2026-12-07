@@ -38,10 +38,12 @@ A fresh server logs a one-time setup code. Then:
 ```bash
 bree auth signup --server https://bree.example.com --setup-code BCDF-GHJK-LMNP
 bree orgs create --name "Acme" --slug acme
-bree invites create --email teammate@example.com
+bree invites create --email teammate@example.com              # prints their link
+bree invites create --email teammate@example.com --slack @lee  # or Bree sends it in Slack
 ```
 
-The teammate runs:
+The teammate opens the link, signs in with an account that has verified that
+email, and joins. From a terminal instead:
 
 ```bash
 bree auth signup --server https://bree.example.com
