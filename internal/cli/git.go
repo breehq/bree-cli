@@ -64,7 +64,65 @@ requests. Without a link, that work fails rather than being done as Bree.`,
 
 func gitCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{Use: "git", Short: "Your organization's git providers and repositories"}
-	cmd.AddCommand(gitConnectCmd(app), gitConnectionsCmd(app), gitReposCmd(app))
+	cmd.AddCommand(gitConnectCmd(app), gitConnectionsCmd(app), gitReposCmd(app), gitAppCmd(app))
+	return cmd
+}
+
+func gitAppCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "app", Short: "The install's GitHub App (instance admins)"}
+	cmd.AddCommand(gitAppWebhookCmd(app))
+	return cmd
+}
+
+func gitAppWebhookCmd(app *App) *cobra.Command {
+	var url string
+	cmd := &cobra.Command{
+		Use:   "webhook",
+		Short: "Point the GitHub App's webhook at this server, with a new secret",
+		Long: `Point the install's GitHub App's webhook at this server's public webhook URL
+(BREE_WEBHOOK_URL, or --url), with a new secret that Bree keeps. Use it when the
+app was created without a webhook because the server's address was private, or
+to move or rotate the webhook.
+
+GitHub's API can't turn a webhook on or choose its events, so if the app was
+created without one, finish on the app's settings page: the command says what
+to change. Needs the setup scope: bree auth login --setup`,
+		Example: `  bree git app webhook
+  bree git app webhook --url https://hooks.bree.example.com/webhooks/github`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, _, err := app.client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			body := map[string]string{}
+			if url != "" {
+				body["url"] = url
+			}
+			var r struct {
+				Webhook struct {
+					URL           string   `json:"url"`
+					MissingEvents []string `json:"missing_events"`
+					SettingsURL   string   `json:"settings_url"`
+				} `json:"webhook"`
+			}
+			if err := c.Post(cmd.Context(), "/git/app/webhook", body, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("webhook", r.Webhook, nil)
+				return nil
+			}
+			app.Out.Printf("✓ the GitHub App's webhook now goes to %s, with a new secret\n", r.Webhook.URL)
+			if len(r.Webhook.MissingEvents) > 0 {
+				app.Out.Printf("! Finish at %s:\n", r.Webhook.SettingsURL)
+				app.Out.Printf("  1. Under Webhook, tick Active, and Save changes.\n")
+				app.Out.Printf("  2. Under Permissions & events → Subscribe to events, tick: %s; Save changes.\n", strings.Join(r.Webhook.MissingEvents, ", "))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&url, "url", "", "the webhook URL (default: the server's BREE_WEBHOOK_URL)")
 	return cmd
 }
 
