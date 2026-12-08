@@ -106,6 +106,7 @@ bree tasks list --repo acme/api --open
 bree tasks say <task id> "skip the flaky test"   # steers the work in progress
 bree tasks stop <task id>                        # stops it; the task stays open
 bree tasks watch <task id> --until-idle          # waits for its work in progress to end
+bree activity                                    # follow the organization live (owners)
 bree tasks show <task id>                        # its runs, and every message's fate
 bree tasks environment <task id>                 # its build, and whether its branch defines a newer one
 ```
