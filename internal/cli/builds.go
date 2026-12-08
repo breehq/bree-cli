@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/breehq/bree-cli/internal/api"
 	"github.com/breehq/bree-cli/internal/clierr"
@@ -270,7 +271,7 @@ restart of Bree. Follow one again by its id, or cancel it.`,
 			app.Out.Printf("Cancelled build %s.\n", args[0])
 			return nil
 		},
-	}, buildsApproveCmd(app))
+	}, buildsApproveCmd(app), buildsApprovalsCmd(app))
 	return cmd
 }
 
@@ -278,10 +279,17 @@ func buildsApproveCmd(app *App) *cobra.Command {
 	var secrets []string
 	cmd := &cobra.Command{
 		Use:   "approve <build>",
-		Short: "Build a finished build again, releasing secrets to it (owners only)",
-		Long: `Only builds of a repository's default branch receive mounted secrets. To let
-a build of another branch, or a task's build, use one, approve it: the build
-runs again, with the same source and task, and receives the secrets named.
+		Short: "Approve secrets for a build's environment, and build it again (owners only)",
+		Long: `Only builds of a repository's default branch that no task started receive
+mounted secrets, and egress credentials limited to such builds. Approving a
+secret for an environment gives it to every later build of that environment
+in that repository, whoever starts it and whatever branch it builds, until
+you revoke it (bree builds approvals revoke) or delete the secret.
+
+Agents that build the environment can change its steps, so they can read an
+approved secret. Approve what you'd hand anyone who works in the repository.
+
+The build named runs again, with the same source and task.
 
 Needs the setup scope: bree auth login --setup`,
 		Example: `  bree builds approve 0193... --secret seed-key`,
@@ -304,11 +312,11 @@ Needs the setup scope: bree auth login --setup`,
 				app.Out.Object("build", r.Build, map[string]any{"org": c.Org, "result": "started", "dry_run": false})
 				return nil
 			}
-			app.Out.Printf("Started build %s with %s. Follow it: bree builds follow %s\n", r.Build.ID, strings.Join(secrets, ", "), r.Build.ID)
+			app.Out.Printf("Approved %s for every build of the %s environment. Started build %s: bree builds follow %s\n", strings.Join(secrets, ", "), r.Build.Environment, r.Build.ID, r.Build.ID)
 			return nil
 		},
 	}
-	cmd.Flags().StringSliceVar(&secrets, "secret", nil, "a secret to release to the build (repeat)")
+	cmd.Flags().StringSliceVar(&secrets, "secret", nil, "a secret to approve for the environment (repeat)")
 	return cmd
 }
 
@@ -509,4 +517,70 @@ func (a *App) followTaskBuild(ctx context.Context, c *api.Client, b taskBuild) {
 		a.clearStatus()
 		a.Out.Note("%s", a.Out.Dim("stopped following the build: "+api.CLIError(err).Error()))
 	}
+}
+
+type buildApproval struct {
+	ID          string    `json:"id"`
+	Repository  string    `json:"repository"`
+	Environment string    `json:"environment"`
+	Secret      string    `json:"secret"`
+	ApprovedAt  time.Time `json:"approved_at"`
+}
+
+func buildsApprovalsCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "approvals",
+		Short: "List the secrets approved for environments",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Approvals []buildApproval `json:"approvals"`
+			}
+			if err := c.Get(cmd.Context(), "/build-approvals", &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("approvals", r.Approvals, map[string]any{"next_cursor": nil})
+				return nil
+			}
+			if len(r.Approvals) == 0 {
+				app.Out.Printf("No secrets approved for environments.\n")
+				return nil
+			}
+			rows := make([][]string, len(r.Approvals))
+			for i, a := range r.Approvals {
+				rows[i] = []string{a.Repository, a.Environment, a.Secret, a.ApprovedAt.Local().Format("2006-01-02 15:04"), a.ID}
+			}
+			app.Out.Table([]string{"repository", "environment", "secret", "since", "id"}, rows)
+			return nil
+		},
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "revoke <id>",
+		Short: "Stop giving a secret to an environment's builds (owners only)",
+		Args:  usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var r struct {
+				Revoked buildApproval `json:"revoked"`
+			}
+			if err := c.Delete(cmd.Context(), "/build-approvals/"+url.PathEscape(args[0]), &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("approval", r.Revoked, map[string]any{"revoked": true})
+				return nil
+			}
+			app.Out.Printf("Revoked: builds of %s in %s no longer receive %s.\n", r.Revoked.Environment, r.Revoked.Repository, r.Revoked.Secret)
+			return nil
+		},
+	})
+	return cmd
 }
