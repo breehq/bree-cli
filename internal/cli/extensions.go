@@ -40,6 +40,8 @@ type extensionVersion struct {
 	Digest      string       `json:"digest"`
 	Status      string       `json:"status"`
 	Origin      string       `json:"origin"`
+	BuildID     string       `json:"build_id,omitempty"`
+	MergedByID  string       `json:"merged_by_id,omitempty"`
 	Permissions []permission `json:"permissions"`
 	ApprovedAt  string       `json:"approved_at"`
 	InsertedAt  string       `json:"inserted_at"`
@@ -118,7 +120,8 @@ and need the setup scope: bree auth login --setup`,
 	cmd.AddCommand(extensionsListCmd(app), extensionsShowCmd(app), extensionsRegisterCmd(app),
 		extensionsDecideCmd(app, "approve"), extensionsDecideCmd(app, "decline"),
 		extensionsToggleCmd(app, "pause"), extensionsToggleCmd(app, "resume"),
-		extensionsActorsCmd(app), extensionsActorCmd(app), extensionsUnparkCmd(app))
+		extensionsActorsCmd(app), extensionsActorCmd(app), extensionsUnparkCmd(app),
+		extensionsHostingCmd(app))
 	return cmd
 }
 
