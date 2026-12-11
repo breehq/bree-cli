@@ -44,7 +44,7 @@ func (g *grantFlags) bind(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.BoolVar(&g.mount, "mount", false, "steps that list it receive it as /run/secrets/<name> (default-branch builds only)")
 	f.StringSliceVar(&g.egressHosts, "egress-host", nil, "add it to HTTPS requests to this host (repeat, or *.example.com)")
-	f.StringSliceVar(&g.egressFor, "for", nil, "whose requests carry it, with --egress-host: builds, agents, or both")
+	f.StringSliceVar(&g.egressFor, "for", nil, "whose requests carry it, with --egress-host: builds, agents, extensions, or several")
 	f.StringVar(&g.header, "header", "", "the header it's sent in, with --egress-host")
 	f.StringVar(&g.prefix, "prefix", "", `what goes before it in the header, such as "Bearer "`)
 	f.StringVar(&g.username, "username", "", "send it as basic auth with this username, with --egress-host")
