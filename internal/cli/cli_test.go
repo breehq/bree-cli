@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/breehq/bree-cli/internal/clierr"
+	"github.com/breehq/bree-cli/internal/output"
 	"github.com/zalando/go-keyring"
 )
 
@@ -200,6 +201,60 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					t["build"] = map[string]any{"id": "b1", "environment": "demo", "status": "building"}
 				}
 				reply(200, t)
+			case "/api/v0/extensions":
+				if r.Method == http.MethodPost {
+					if body["secret"] != "worker-secret-at-least-32-bytes-long" {
+						reply(422, map[string]string{"error": "invalid", "message": "the worker refused the signature"})
+						return
+					}
+					reply(200, map[string]any{
+						"version": map[string]any{"id": "v2", "digest": "url:abcdef0123456789", "status": "pending", "origin": "url",
+							"permissions": []map[string]string{{"area": "github", "detail": "write pull_requests"}, {"area": "slack", "detail": "post in #eng"}}},
+						"new_permissions": []map[string]string{{"area": "slack", "detail": "post in #eng"}},
+					})
+					return
+				}
+				reply(200, map[string]any{"extensions": []map[string]any{{"name": "triage", "status": "active", "version": "url:abcdef0123456789",
+					"permissions": []map[string]string{{"area": "github", "detail": "write pull_requests"}}}}})
+			case "/api/v0/extensions/triage":
+				reply(200, map[string]any{"extension": map[string]any{"name": "triage", "status": "active", "version": "url:abc",
+					"sdk":           map[string]string{"name": "bree-ts", "version": "0.1.0"},
+					"permissions":   []map[string]string{{"area": "github", "detail": "write pull_requests"}},
+					"subscriptions": []map[string]any{{"actor": "pull_request", "id": "opened", "source": "github", "type": "pull_request", "actions": []string{"opened"}, "start": true}},
+					"tools":         []string{"triage_now"}, "schedules": []map[string]string{{"id": "nightly", "cron": "0 3 * * *"}}, "connectors": []string{},
+					"versions": []map[string]any{{"id": "v1", "digest": "url:abc", "status": "active", "origin": "url"}},
+					"manifest": map[string]any{"name": "triage"},
+					"parked":   []map[string]any{{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted"}},
+				}})
+			case "/api/v0/extensions/triage/pause", "/api/v0/extensions/triage/resume":
+				status := "active"
+				if strings.HasSuffix(r.URL.Path, "pause") {
+					status = "paused"
+				}
+				reply(200, map[string]any{"extension": map[string]any{"name": "triage", "status": status}})
+			case "/api/v0/extensions/triage/actors":
+				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
+				reply(200, map[string]any{"actors": []map[string]any{{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted"}}})
+			case "/api/v0/extension-versions/v2/approve", "/api/v0/extension-versions/v2/decline":
+				status := "active"
+				if strings.HasSuffix(r.URL.Path, "decline") {
+					status = "declined"
+				}
+				reply(200, map[string]any{"version": map[string]any{"id": "v2", "digest": "url:abcdef0123456789", "status": status}})
+			case "/api/v0/extension-actors/a1":
+				reply(200, map[string]any{
+					"actor": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted", "state": map[string]any{"stage": "review"}},
+					"deliveries": []map[string]any{{"id": "d1", "kind": "event", "subscription": "opened", "status": "failed", "attempts": 5, "last_error": "boom",
+						"calls": []map[string]any{{"seq": 1, "action": "github.comment", "status": "error", "request": map[string]any{"body": "hi"}, "response": map[string]any{"status": 403}}}}},
+				})
+			case "/api/v0/extension-actors/a1/unpark":
+				reply(200, map[string]any{"actor": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "active"}})
+			case "/api/v0/event-types":
+				reply(200, map[string]any{"types": []map[string]any{{"source": "github", "type": "pull_request", "actions": []string{"opened"}, "count": 3, "last": "2026-12-10T00:00:00Z"}}})
+			case "/api/v0/event-samples":
+				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
+				reply(200, map[string]any{"samples": []map[string]any{{"action": "opened", "pull_request": map[string]any{"number": 7}}},
+					"shape": []map[string]string{{"path": "pull_request.number", "type": "number"}}})
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
 					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
@@ -688,5 +743,150 @@ func TestABuildsProgressFitsOnOneLine(t *testing.T) {
 	p.apply(buildEvent{Event: "warming"})
 	if got := p.line(); !strings.Contains(got, "booting its workspace") {
 		t.Fatalf("line: %q", got)
+	}
+}
+
+func TestRegisteringAnExtensionApprovesOnlyWhenAsked(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	secret := "worker-secret-at-least-32-bytes-long"
+
+	r := runWithStdin(t, secret+"\n", "extensions", "register", "http://localhost:8787")
+	if r.code != clierr.ExitPending || !strings.Contains(r.err, "bree extensions approve v2") {
+		t.Fatalf("without a terminal or --yes: exit %d: %s", r.code, r.err)
+	}
+	out := lines(t, r.stdout)[0]
+	if out["result"] != "pending" || len(out["new_permissions"].([]any)) != 1 {
+		t.Fatalf("stdout: %s", r.stdout)
+	}
+	if strings.Contains(r.stdout+r.err, secret) {
+		t.Fatal("the secret was echoed")
+	}
+	if f.bodies["POST /api/v0/extension-versions/v2/approve"] != nil {
+		t.Fatal("approved without being asked")
+	}
+
+	t.Setenv("BREE_WORKER_SECRET", secret)
+	r = run(t, "extensions", "register", "http://localhost:8787", "--yes")
+	if r.code != 0 || lines(t, r.stdout)[0]["result"] != "approved" {
+		t.Fatalf("--yes: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if got := f.bodies["POST /api/v0/extensions"]; got["url"] != "http://localhost:8787" || got["secret"] != secret {
+		t.Errorf("register body: %v", got)
+	}
+
+	t.Setenv("BREE_WORKER_SECRET", "")
+	if r := run(t, "extensions", "register", "http://localhost:8787", "--secret", "short", "--yes"); r.code != clierr.ExitUsage || !strings.Contains(r.err, "refused") {
+		t.Errorf("a refused secret: exit %d: %s", r.code, r.err)
+	}
+}
+
+func TestExtensionsShowListAndDecide(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "extensions", "list")
+	if r.code != 0 || lines(t, r.stdout)[0]["extensions"].([]any)[0].(map[string]any)["name"] != "triage" {
+		t.Fatalf("list: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	r = run(t, "extensions", "show", "triage")
+	e := lines(t, r.stdout)[0]["extension"].(map[string]any)
+	if r.code != 0 || e["manifest"] == nil || len(e["parked"].([]any)) != 1 || e["sdk"].(map[string]any)["name"] != "bree-ts" {
+		t.Fatalf("show: exit %d: %s", r.code, r.stdout)
+	}
+	if r := run(t, "extensions", "show", "nope"); r.code != clierr.ExitNotFound {
+		t.Errorf("show of an unknown extension: exit %d", r.code)
+	}
+
+	for verb, want := range map[string]string{"approve": "active", "decline": "declined"} {
+		r := run(t, "extensions", verb, "v2")
+		if r.code != 0 || lines(t, r.stdout)[0]["version"].(map[string]any)["status"] != want {
+			t.Errorf("%s: exit %d: %s", verb, r.code, r.stdout)
+		}
+	}
+	for verb, want := range map[string]string{"pause": "paused", "resume": "active"} {
+		r := run(t, "extensions", verb, "triage")
+		if r.code != 0 || lines(t, r.stdout)[0]["extension"].(map[string]any)["status"] != want {
+			t.Errorf("%s: exit %d: %s", verb, r.code, r.stdout)
+		}
+	}
+}
+
+func TestExtensionActorsAndUnpark(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "extensions", "actors", "triage", "--status", "parked", "--type", "pull_request")
+	if r.code != 0 || len(lines(t, r.stdout)[0]["actors"].([]any)) != 1 {
+		t.Fatalf("actors: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if last := f.requests[len(f.requests)-1]; !strings.HasSuffix(last, "?status=parked&type=pull_request") {
+		t.Errorf("actors query: %s", last)
+	}
+
+	r = run(t, "extensions", "actor", "a1")
+	out := lines(t, r.stdout)[0]
+	if r.code != 0 || out["actor"].(map[string]any)["state"].(map[string]any)["stage"] != "review" {
+		t.Fatalf("actor: exit %d: %s", r.code, r.stdout)
+	}
+	call := out["deliveries"].([]any)[0].(map[string]any)["calls"].([]any)[0].(map[string]any)
+	if call["action"] != "github.comment" || call["response"].(map[string]any)["status"] != float64(403) {
+		t.Errorf("calls: %v", call)
+	}
+
+	for _, skip := range []bool{false, true} {
+		args := []string{"extensions", "unpark", "a1"}
+		if skip {
+			args = append(args, "--skip")
+		}
+		if r := run(t, args...); r.code != 0 {
+			t.Fatalf("unpark: exit %d: %s", r.code, r.err)
+		}
+		if got := f.bodies["POST /api/v0/extension-actors/a1/unpark"]["skip"]; got != skip {
+			t.Errorf("unpark skip=%v sent %v", skip, got)
+		}
+	}
+}
+
+func TestEventTypesAndSamples(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "events", "types")
+	if r.code != 0 || lines(t, r.stdout)[0]["types"].([]any)[0].(map[string]any)["type"] != "pull_request" {
+		t.Fatalf("types: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	r = run(t, "events", "samples", "github", "pull_request", "--action", "opened", "--limit", "2")
+	out := lines(t, r.stdout)[0]
+	if r.code != 0 || len(out["samples"].([]any)) != 1 || out["shape"].([]any)[0].(map[string]any)["path"] != "pull_request.number" {
+		t.Fatalf("samples: exit %d: %s", r.code, r.stdout)
+	}
+	if last := f.requests[len(f.requests)-1]; !strings.HasSuffix(last, "?action=opened&limit=2&source=github&type=pull_request") {
+		t.Errorf("samples query: %s", last)
+	}
+	if r := run(t, "events", "samples", "github"); r.code != clierr.ExitUsage {
+		t.Errorf("missing type: exit %d", r.code)
+	}
+}
+
+func TestExtensionTextOutput(t *testing.T) {
+	var out, errOut bytes.Buffer
+	app := &App{}
+	app.Out = output.New(&out, &errOut, false)
+	app.Out.JSON = false
+	app.printExtension(extension{Name: "triage", Status: "active", Version: "url:abcdef0123456789abcdef",
+		Permissions: []permission{{"github", "write pull_requests"}}, Tools: []string{"triage_now"}})
+	app.printActor(extensionActor{ID: "a1", Type: "pull_request", Key: "acme/api#7", Status: "parked", ParkedReason: "retries exhausted",
+		State: json.RawMessage(`{"stage":"review"}`)}, []delivery{{Kind: "event", Status: "failed", Attempts: 5, LastError: "boom",
+		Calls: []journalCall{{Seq: 1, Action: "github.comment", Status: "error", Request: json.RawMessage(`{"body":"hi"}`)}}}})
+	text := out.String()
+	for _, want := range []string{"version url:abcdef012345", "github  write pull_requests", "triage_now", "bree extensions unpark a1", `"stage": "review"`, "1. github.comment error", "error boom"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
 	}
 }
