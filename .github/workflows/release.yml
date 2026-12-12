@@ -36,11 +36,11 @@ jobs:
             mkdir "build-$name"
             ext=""; [ "$os" = windows ] && ext=".exe"
             GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "build-$name/bree$ext" ./cmd/bree
-            cp LICENSE.md README.md "build-$name/"
+            cp LICENSE NOTICE README.md "build-$name/"
             if [ "$os" = windows ]; then
               (cd "build-$name" && zip -q "../dist/$name.zip" ./*)
             else
-              tar -czf "dist/$name.tar.gz" -C "build-$name" bree LICENSE.md README.md
+              tar -czf "dist/$name.tar.gz" -C "build-$name" bree LICENSE NOTICE README.md
             fi
           done
           (cd dist && sha256sum -- * > checksums.txt)
