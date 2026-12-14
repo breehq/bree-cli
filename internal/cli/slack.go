@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -24,6 +25,13 @@ type slackConnection struct {
 	ConnectedAt string `json:"connected_at"`
 }
 
+type slackChannel struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Private    bool   `json:"private"`
+	BreeMember bool   `json:"bree_member"`
+}
+
 type slackStatus struct {
 	App         *slackApp         `json:"app"`
 	Connections []slackConnection `json:"connections"`
@@ -40,8 +48,8 @@ func slackCmd(app *App) *cobra.Command {
 time they talk to Bree there.`,
 	}
 	appCmd := &cobra.Command{Use: "app", Short: "The install's Slack app"}
-	appCmd.AddCommand(slackAppCreateCmd(app))
-	cmd.AddCommand(appCmd, slackStatusCmd(app), slackConnectCmd(app), slackDisconnectCmd(app), slackLinkCmd(app))
+	appCmd.AddCommand(slackAppCreateCmd(app), slackAppUpdateCmd(app))
+	cmd.AddCommand(appCmd, slackStatusCmd(app), slackChannelsCmd(app), slackConnectCmd(app), slackDisconnectCmd(app), slackLinkCmd(app))
 	return cmd
 }
 
@@ -67,12 +75,9 @@ Needs the setup scope: bree auth login --setup`,
 			if err != nil {
 				return err
 			}
-			token, err := app.readSecret("Paste the app configuration token (input hidden), then Enter: ")
+			token, err := readConfigToken(app)
 			if err != nil {
 				return err
-			}
-			if !strings.HasPrefix(token, "xoxe.xoxp-") {
-				return clierr.Usage("that isn't an app configuration token (they start with xoxe.xoxp-)")
 			}
 			var r struct {
 				App    slackApp `json:"app"`
@@ -101,6 +106,126 @@ Needs the setup scope: bree auth login --setup`,
 	}
 	cmd.Flags().StringVar(&name, "name", "Bree", "the app's name in Slack")
 	return cmd
+}
+
+func readConfigToken(app *App) (string, error) {
+	token, err := app.readSecret("Paste the app configuration token (input hidden), then Enter: ")
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(token, "xoxe.xoxp-") {
+		return "", clierr.Usage("that isn't an app configuration token (they start with xoxe.xoxp-)")
+	}
+	return token, nil
+}
+
+func slackAppUpdateCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "update",
+		Short: "Bring the install's Slack app up to date with Bree's manifest (instance admins only)",
+		Long: `Update the install's Slack app from Bree's manifest: its scopes, events and
+URLs. Run it when Bree needs a scope the app doesn't have yet. Like create, it
+needs an app configuration token from https://api.slack.com/apps ("Your App
+Configuration Tokens"), read from stdin, used once and not kept.
+
+Each connected workspace approves new scopes once: an owner runs
+bree slack connect again.
+
+Needs the setup scope: bree auth login --setup`,
+		Example: `  bree slack app update`,
+		Args:    usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, _, err := app.client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			token, err := readConfigToken(app)
+			if err != nil {
+				return err
+			}
+			var r struct {
+				App    slackApp `json:"app"`
+				Scopes []string `json:"scopes"`
+			}
+			body := map[string]string{"configuration_token": token}
+			if err := c.Do(cmd.Context(), http.MethodPatch, "/slack/app", body, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("app", r.App, map[string]any{"scopes": r.Scopes})
+				return nil
+			}
+			app.Out.Printf("✓ updated the Slack app %s (%s)\n", app.Out.Bold(r.App.Name), r.App.AppID)
+			app.Out.Printf("Scopes: %s\n", strings.Join(r.Scopes, ", "))
+			app.Out.Note("%s", "Each workspace approves new scopes once: an owner runs bree slack connect")
+			return nil
+		},
+	}
+}
+
+func slackChannelsCmd(app *App) *cobra.Command {
+	var name string
+	cmd := &cobra.Command{
+		Use:   "channels",
+		Short: "List the workspace's Slack channels, to find a channel's id by its name",
+		Long: `List the channels of the organization's Slack workspace: each one's name, id,
+whether it's private, and whether Bree is in it. Extensions name channels by
+id (permissions.slack, ctx.slack.post); this is how to find one. Archived
+channels are left out. A private channel is listed only if Bree is in it and
+so are you, through the Slack account you linked (bree slack link).
+
+Bree must be in a channel to post or listen there: invite it with /invite.`,
+		Example: `  bree slack channels
+  bree slack channels --name pr-reviews`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := app.orgClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			path := "/slack/channels"
+			if name != "" {
+				path += "?" + url.Values{"name": {name}}.Encode()
+			}
+			var r struct {
+				Channels []slackChannel `json:"channels"`
+			}
+			if err := c.Get(cmd.Context(), path, &r); err != nil {
+				return api.CLIError(err)
+			}
+			if app.Out.JSON {
+				app.Out.Object("channels", r.Channels, map[string]any{"org": c.Org})
+				return nil
+			}
+			if len(r.Channels) == 0 {
+				if name != "" {
+					app.Out.Printf("No channel's name contains %q.\n", strings.TrimPrefix(name, "#"))
+				} else {
+					app.Out.Printf("No channels.\n")
+				}
+				return nil
+			}
+			app.printSlackChannels(r.Channels)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "only channels whose name contains this (case-insensitive)")
+	return cmd
+}
+
+func (a *App) printSlackChannels(channels []slackChannel) {
+	rows := make([][]string, len(channels))
+	for i, ch := range channels {
+		kind, member := "public", "no"
+		if ch.Private {
+			kind = "private"
+		}
+		if ch.BreeMember {
+			member = "yes"
+		}
+		rows[i] = []string{"#" + ch.Name, ch.ID, kind, member}
+	}
+	a.Out.Table([]string{"channel", "id", "kind", "bree in it"}, rows)
 }
 
 func slackStatusCmd(app *App) *cobra.Command {
