@@ -139,6 +139,16 @@ ADR 0030 in the home repo: extensions are code an organization installs, and an 
 | E3 | **Actors are debuggable from the CLI.** `bree extensions actors` filters by status and type; `actor` shows state and recent deliveries with their calls and errors; `unpark` retries or `--skip`s the failed delivery. | Built |
 | E4 | **Authors find events from the CLI.** `bree events types` lists what the organization receives; `bree events samples <source> <type>` shows redacted samples and the paths in their payloads. | Built |
 
+## Network
+
+ADR 0033 in the home repo: which hosts agents' sandboxes may reach.
+
+| # | Decision | Status |
+|---|---|---|
+| N1 | **One command group, `bree network`,** for the organization's baseline rules, presets, ceiling, member ceiling and agents' requests. Settings that are lists of host patterns change by `add` and `remove`; the CLI reads the list, edits it and sends it whole. | Built |
+| N2 | **`*` needs `--open`,** and every command that leaves `*` in place prints a warning on stderr. | Built |
+| N3 | **Refusals are visible.** `bree network effective <task>` lists each rule of the task's sandbox with why it applies, what a source with precedence already allowed, and the environment requests the ceiling left out: the sandbox only sees names that don't resolve. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |
