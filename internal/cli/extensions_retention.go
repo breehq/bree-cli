@@ -88,8 +88,8 @@ func extensionSettingsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "settings",
 		Short: "How long the organization's workflow instances may stay idle",
-		Long: `A workflow instance with nothing to wait for, no wait and no timer, is idle
-from its last delivery. After the idle period it gets one final delivery, and
+		Long: `A workflow instance with nothing queued, no wait and no timer is idle from
+its last delivery. After the idle period it gets one final delivery, and
 unless it sets a wait or a timer then, it's marked done. Done workflow
 instances are deleted 30 days later.
 
@@ -167,14 +167,17 @@ func extensionsLimitsCmd(app *App) *cobra.Command {
 		Use:   "limits <name>",
 		Short: "Change an extension's limits on its live workflow instances and their state (owners only)",
 		Long: `An extension's limits cap its live workflow instances, active and parked, and
-the total size of their state. At 80% of either, bree extensions show warns.
-At 100%, new workflow instances are refused; existing ones keep working.
+the total size of their state. At 80% of either, owners are warned in the
+activity feed and the audit log, and bree extensions show says so. At 100%,
+new workflow instances are refused; existing ones keep working.
 
 --max-workflow-instances is from 1 to 1,000,000; the default is 10,000.
 --max-state is from 1 MB to 10 GB, such as 200MB, 1GB or 512MiB; the
 default is 100 MB. Units are binary: KB, MB and GB mean 1,024, 1,048,576
 and 1,073,741,824 bytes, the same as KiB, MiB and GiB. The --default flags go
-back to the defaults.`,
+back to the defaults.
+
+Needs the setup scope: bree auth login --setup`,
 		Example: `  bree extensions limits triage --max-workflow-instances 20000 --max-state 200MB
   bree extensions limits triage --default-max-state`,
 		Args: usageArgs(cobra.ExactArgs(1)),
@@ -244,10 +247,12 @@ func extensionsPruneCmd(app *App) *cobra.Command {
 		Long: `Mark every workflow instance of the extension that has been idle longer than
 --idle-over done, at once. They get no final delivery. Done workflow
 instances are deleted 30 days later. Use it to make room when an extension
-is near or at its limits. Each one is audited.
+is near or at its limits. Pruning is audited.
 
 --idle-over is at least an hour, such as 6h, 30d or 90m.
-You're asked to confirm at a terminal; --yes prunes without asking.`,
+You're asked to confirm at a terminal; --yes prunes without asking.
+
+Needs the setup scope: bree auth login --setup`,
 		Example: "  bree extensions prune triage --idle-over 30d",
 		Args:    usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
