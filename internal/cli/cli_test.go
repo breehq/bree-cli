@@ -115,6 +115,31 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					}
 				}
 				reply(200, map[string]any{"task_settings": settings})
+			case "/api/v0/extension-settings":
+				settings := map[string]any{"idle_expiry_days": 30, "defaults": map[string]any{"idle_expiry_days": true}}
+				if r.Method == http.MethodPatch {
+					if body["idle_expiry_days"] == 7.0 {
+						reply(403, map[string]string{"error": "forbidden", "message": "only owners can change extension settings"})
+						return
+					}
+					if v, ok := body["idle_expiry_days"].(float64); ok {
+						settings["idle_expiry_days"] = v
+						settings["defaults"].(map[string]any)["idle_expiry_days"] = false
+					}
+				}
+				reply(200, map[string]any{"extension_settings": settings})
+			case "/api/v0/extensions/triage/limits":
+				limits := map[string]any{"max_workflow_instances": 10000, "max_state_bytes": 104857600,
+					"defaults": map[string]any{"max_workflow_instances": true, "max_state_bytes": true}}
+				if v, ok := body["max_workflow_instances"].(float64); ok {
+					limits["max_workflow_instances"] = v
+					limits["defaults"].(map[string]any)["max_workflow_instances"] = false
+				}
+				reply(200, map[string]any{"extension": map[string]any{"name": "triage", "status": "active", "limits": limits,
+					"usage": map[string]any{"workflow_instances": map[string]any{"active": 12, "parked": 1, "done": 40}, "live": 13, "state_bytes": 123456,
+						"largest": nil, "oldest_idle": nil, "level": "ok"}}})
+			case "/api/v0/extensions/triage/prune":
+				reply(200, map[string]any{"pruned": 7})
 			case "/api/v0/orgs":
 				reply(200, map[string]any{"organizations": f.orgs})
 			case "/api/v0/secrets/seed-key":
@@ -244,6 +269,12 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					"versions": []map[string]any{{"id": "v1", "digest": "url:abc", "status": "active", "origin": "url"}},
 					"manifest": map[string]any{"name": "triage"},
 					"parked":   []map[string]any{{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted"}},
+					"limits": map[string]any{"max_workflow_instances": 10000, "max_state_bytes": 104857600,
+						"defaults": map[string]any{"max_workflow_instances": true, "max_state_bytes": true}},
+					"usage": map[string]any{"workflow_instances": map[string]any{"active": 12, "parked": 1, "done": 40}, "live": 13, "state_bytes": 123456,
+						"largest":     map[string]any{"id": "w1", "type": "pr", "key": "pr:1#2", "state_bytes": 2048},
+						"oldest_idle": nil, "level": "ok"},
+					"idle_expiry": []map[string]any{{"workflow_instance_type": "pr", "days": 90, "declared": true}},
 				}})
 			case "/api/v0/extensions/triage/pause", "/api/v0/extensions/triage/resume":
 				status := "active"
