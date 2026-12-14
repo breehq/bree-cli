@@ -150,6 +150,17 @@ ADR 0033 in the home repo: which hosts agents' sandboxes may reach.
 | N2 | **`*` needs `--open`,** and every command that leaves `*` in place prints a warning on stderr. | Built |
 | N3 | **Refusals are visible.** `bree network effective <task>` lists each rule of the task's sandbox with why it applies, what a source with precedence already allowed, and the environment requests the ceiling left out: the sandbox only sees names that don't resolve. | Built |
 
+## Tools and approvals
+
+ADR 0018 in the home repo: agents get every tool through the core's tool gateway, which proxies MCP servers the organization registers.
+
+| # | Decision | Status |
+|---|---|---|
+| M1 | **`bree mcp` manages registered MCP servers:** `add` and `update` take the URL, how it authenticates (none, an organization secret in a header, or each person's own account), and which agent kinds get its tools. A client secret comes from stdin, never an argument. `show` prints the namespaced tools, protocol version, last error and, for person auth, whether you're linked. | Built |
+| M2 | **Linking your account at a server works like `bree auth link`:** `bree mcp link` opens the core's link URL in the browser (A9), with a `link` event in JSON; `unlink` forgets it. | Built |
+| M3 | **`bree tools policy` shows and changes the tool policy:** the organization's switch, each server's switch, and rules with their specificity and conditions. `check` evaluates a call in a context and names what decided it. The help explains precedence: the most specific rule wins, deny beats ask beats allow on ties, and unmatched tools follow the server's switch, then the organization's. | Built |
+| M4 | **One list for decisions:** `bree approvals` lists, shows and decides tool-call asks, network requests and extension versions. `show` gives what was asked, what the agent was doing, who may decide and the options you have. `bree network requests` and `bree extensions approve` stay for their own kinds. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |
