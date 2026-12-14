@@ -305,6 +305,13 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
 				reply(200, map[string]any{"samples": []map[string]any{{"action": "opened", "pull_request": map[string]any{"number": 7}}},
 					"shape": []map[string]string{{"path": "pull_request.number", "type": "number"}}})
+			case "/api/v0/catalog":
+				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
+				reply(200, map[string]any{"entries": []map[string]any{{
+					"id": "open_pull_request", "type": "tool", "section": "repositories", "title": "open_pull_request",
+					"what": "Pull request: opens one.", "when": "After pushing a branch.", "cli": []string{},
+					"agents": map[string]any{"front": map[string]any{"status": "not_offered"}, "task": map[string]any{"status": "available"}},
+				}}})
 			case "/api/v0/members":
 				if r.Header.Get("Bree-Org") == "" {
 					reply(400, map[string]string{"error": "org_required", "message": "name an organization"})
@@ -1030,5 +1037,48 @@ func TestActivityLines(t *testing.T) {
 	got := eventLine(map[string]any{"kind": "sandbox", "sandbox": "f-abc", "state": "running", "previous": "resuming", "previous_ms": 420.0, "node": "core1"})
 	if !strings.HasSuffix(got, "core1  f-abc: awake in 420 ms") {
 		t.Errorf("event: %q", got)
+	}
+}
+
+func TestHelpAnswersCommandsFromTheCLIAndQuestionsFromTheCatalog(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme", "role": "owner"}}}
+	srv := setup(t, f)
+	if r := run(t, "auth", "login", "--server", srv.URL); r.code != 0 {
+		t.Fatalf("login: %s", r.err)
+	}
+	before := len(f.requests)
+	r := run(t, "help", "members", "list")
+	if r.code != 0 || !strings.Contains(r.stdout, "List the organization's members") {
+		t.Fatalf("command help: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if len(f.requests) != before {
+		t.Fatalf("command help called the core: %v", f.requests[before:])
+	}
+
+	r = run(t, "help", "--json", "open a pull request")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	m := lines(t, r.stdout)[0]
+	entries, _ := m["entries"].([]any)
+	if m["question"] != "open a pull request" || len(entries) != 1 {
+		t.Fatalf("unexpected catalog answer: %v", m)
+	}
+	if got := f.requests[len(f.requests)-1]; got != "GET /api/v0/catalog org=acme ?q=open+a+pull+request" {
+		t.Fatalf("unexpected request: %s", got)
+	}
+
+	r = run(t, "help", "connect", "slack")
+	if r.code != 0 || !strings.Contains(r.stdout, `"question":"connect slack"`) {
+		t.Fatalf("a question without --json reads the catalog: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+
+	var out bytes.Buffer
+	app := &App{Out: output.New(&out, &out, false)}
+	app.Out.JSON = false
+	printCatalog(app, "q", []catalogEntry{{Title: "request_network_access", Type: "tool", What: "Asks.",
+		Agents: map[string]catalogAgent{"task": {Status: "needs_setup", Missing: []catalogNeed{{Need: "requests on", Setup: "bree network requests enable --kind task"}}}}}})
+	if !strings.Contains(out.String(), "task: needs setup (requests on: bree network requests enable --kind task)") {
+		t.Fatalf("text catalog: %s", out.String())
 	}
 }
