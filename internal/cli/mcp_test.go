@@ -260,3 +260,53 @@ func TestAnMCPServerReadsAsAnOwnerNeedsIt(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPDescriptionIsSentShownAndCleared(t *testing.T) {
+	n := setupTools(t)
+
+	r := run(t, "mcp", "add", "docs", "--url", "https://docs.example/mcp", "--description", "The product's public documentation")
+	if r.code != 0 || n.bodies["POST /api/v0/mcp-servers"]["description"] != "The product's public documentation" {
+		t.Fatalf("add: %d %v %s", r.code, n.bodies["POST /api/v0/mcp-servers"], r.err)
+	}
+	if _, ok := n.bodies["POST /api/v0/mcp-servers"]["kinds"]; ok {
+		t.Errorf("add sent a setting it wasn't given: %v", n.bodies["POST /api/v0/mcp-servers"])
+	}
+
+	if r := run(t, "mcp", "update", "linear", "--description", ""); r.code != 0 {
+		t.Fatalf("update: %d %s", r.code, r.err)
+	}
+	got, _ := json.Marshal(n.bodies["PATCH /api/v0/mcp-servers/linear"])
+	if string(got) != `{"description":""}` {
+		t.Errorf("update body: %s", got)
+	}
+
+	app, out := textApp()
+	d := "Issues and projects in the team's Linear workspace"
+	showMCPServer(app, mcpServer{Name: "linear", Description: &d, Auth: "none"})
+	if !strings.Contains(out.String(), "linear \n"+d+"\n") {
+		t.Errorf("show without the description:\n%s", out.String())
+	}
+	app, out = textApp()
+	showMCPServer(app, mcpServer{Name: "sentry", Auth: "none"})
+	if !strings.Contains(out.String(), "bree mcp update sentry --description <text>") {
+		t.Errorf("show without a description doesn't say how to add one:\n%s", out.String())
+	}
+
+	if got := shorten(strings.Repeat("é", 70), 60); len([]rune(got)) != 60 || !strings.HasSuffix(got, "...") {
+		t.Errorf("shorten: %q", got)
+	}
+}
+
+func TestCatalogSaysWhyAnMCPServerIsNotAvailable(t *testing.T) {
+	app, out := textApp()
+	printCatalog(app, "linear", []catalogEntry{{Title: "linear MCP server", Type: "mcp_server", What: "Linear.",
+		Agents: map[string]catalogAgent{
+			"front": {Status: "needs_setup", Missing: []catalogNeed{{Need: "your account linked", Setup: "bree mcp link linear"}}},
+			"task":  {Status: "not_available", Why: "An owner's tool policy blocks linear's tools here."},
+		}}})
+	for _, want := range []string{"front: needs setup (your account linked: bree mcp link linear)", "task: not available (An owner's tool policy blocks linear's tools here.)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}

@@ -20,6 +20,7 @@ type mcpTool struct {
 type mcpServer struct {
 	ID              string    `json:"id"`
 	Name            string    `json:"name"`
+	Description     *string   `json:"description"`
 	URL             string    `json:"url"`
 	Auth            string    `json:"auth"`
 	Secret          *string   `json:"secret"`
@@ -59,6 +60,9 @@ registers other hosted MCP servers here, and the gateway passes their tools
 on, named <server>__<tool> so they never collide. Only servers over streamable
 HTTP are supported.
 
+Agents are told which servers they get tools from, with each one's
+description, so they know to look for them; set it with --description.
+
 The gateway adds the server's credential to each call, so it never reaches an
 agent's sandbox. A server authenticates with one of:
 
@@ -94,6 +98,21 @@ func mcpAuthLabel(s mcpServer) string {
 	return s.Auth
 }
 
+func mcpDescription(s mcpServer) string {
+	if s.Description == nil {
+		return ""
+	}
+	return *s.Description
+}
+
+func shorten(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-3]) + "..."
+}
+
 func mcpListCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
@@ -127,9 +146,9 @@ func mcpListCmd(app *App) *cobra.Command {
 				if s.Auth == "person" && s.Linked != nil && !*s.Linked {
 					state += ", not linked"
 				}
-				rows[i] = []string{s.Name, s.URL, mcpAuthLabel(s), strings.Join(s.Kinds, ", "), fmt.Sprint(len(s.Tools)), state}
+				rows[i] = []string{s.Name, shorten(mcpDescription(s), 60), s.URL, mcpAuthLabel(s), strings.Join(s.Kinds, ", "), fmt.Sprint(len(s.Tools)), state}
 			}
-			app.Out.Table([]string{"name", "url", "auth", "agents", "tools", "state"}, rows)
+			app.Out.Table([]string{"name", "description", "url", "auth", "agents", "tools", "state"}, rows)
 			return nil
 		},
 	}
@@ -164,6 +183,11 @@ func mcpShowCmd(app *App) *cobra.Command {
 
 func showMCPServer(app *App, s mcpServer) {
 	app.Out.Printf("%s %s\n", app.Out.Bold(s.Name), s.URL)
+	if d := mcpDescription(s); d != "" {
+		app.Out.Printf("%s\n", d)
+	} else {
+		app.Out.Printf("%s\n", app.Out.Dim(fmt.Sprintf("No description; agents see only its name. Add one with: bree mcp update %s --description <text>", s.Name)))
+	}
 	switch s.Auth {
 	case "secret":
 		secret := "?"
@@ -229,14 +253,15 @@ func showMCPServer(app *App, s mcpServer) {
 
 // mcpFlags are the settings add and update share.
 type mcpFlags struct {
-	url, auth, secret, header, prefix, clientID string
-	kinds, scopes                               []string
-	clientSecretStdin                           bool
+	url, description, auth, secret, header, prefix, clientID string
+	kinds, scopes                                            []string
+	clientSecretStdin                                        bool
 }
 
 func (m *mcpFlags) register(cmd *cobra.Command, adding bool) {
 	f := cmd.Flags()
 	f.StringVar(&m.url, "url", "", "the server's streamable HTTP endpoint")
+	f.StringVar(&m.description, "description", "", "what it's for, in one line (at most 200 characters); agents read it. \"\" clears it")
 	if adding {
 		f.StringVar(&m.auth, "auth", "none", "how it authenticates: none, secret or person")
 	}
@@ -252,7 +277,7 @@ func (m *mcpFlags) register(cmd *cobra.Command, adding bool) {
 func (m *mcpFlags) body(cmd *cobra.Command, app *App) (map[string]any, error) {
 	body := map[string]any{}
 	f := cmd.Flags()
-	for flag, key := range map[string]string{"url": "url", "secret": "secret", "header": "header", "prefix": "prefix", "client-id": "client_id"} {
+	for flag, key := range map[string]string{"url": "url", "description": "description", "secret": "secret", "header": "header", "prefix": "prefix", "client-id": "client_id"} {
 		if f.Changed(flag) {
 			v, _ := f.GetString(flag)
 			body[key] = v
@@ -283,6 +308,10 @@ func mcpAddCmd(app *App) *cobra.Command {
 letters, digits, - and _, starting with a letter, and prefixes its tools:
 create_issue on a server named linear reaches agents as linear__create_issue.
 
+Describe what the server is for with --description, in one line. Agents are
+told the names and descriptions of the servers they get tools from, and
+bree_help finds a server by its name, its description and its tools.
+
 With --auth secret, Bree sends an organization secret in a header on each call.
 With --auth person, each person links their own account (bree mcp link). Bree
 registers itself with the server's authorization server when it allows that;
@@ -291,7 +320,7 @@ secret on stdin with --client-secret-stdin.
 
 Every tool the server offers is enabled, including ones it adds later, until
 the tool policy says otherwise. Needs the setup scope.`,
-		Example: `  bree mcp add docs --url https://docs.example.com/mcp
+		Example: `  bree mcp add docs --url https://docs.example.com/mcp --description "The product's public documentation"
   bree mcp add sentry --url https://mcp.sentry.example/mcp --auth secret --secret SENTRY_TOKEN --prefix "Bearer "
   bree mcp add linear --url https://mcp.linear.example/mcp --auth person --kinds task
   bree mcp add internal --url https://mcp.acme.example/mcp --auth person --client-id bree --client-secret-stdin < secret.txt`,
@@ -355,10 +384,11 @@ func mcpUpdateCmd(app *App) *cobra.Command {
 	var m mcpFlags
 	cmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Change an MCP server's URL, credential or agents (owners only)",
+		Short: "Change an MCP server's description, URL, credential or agents (owners only)",
 		Long: `Changes only the settings given. To change how a server authenticates, remove
 it and add it again. Needs the setup scope.`,
 		Example: `  bree mcp update linear --kinds front,task
+  bree mcp update linear --description "Issues and projects in the team's Linear workspace"
   bree mcp update sentry --secret SENTRY_TOKEN_2`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {

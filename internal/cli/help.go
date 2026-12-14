@@ -17,6 +17,7 @@ type catalogNeed struct {
 type catalogAgent struct {
 	Status  string        `json:"status"`
 	Missing []catalogNeed `json:"missing"`
+	Why     string        `json:"why"`
 }
 
 type catalogEntry struct {
@@ -98,6 +99,9 @@ func printCatalog(app *App, q string, entries []catalogEntry) {
 			s := kind + ": " + strings.ReplaceAll(a.Status, "_", " ")
 			for _, m := range a.Missing {
 				s += " (" + m.Need + ": " + m.Setup + ")"
+			}
+			if a.Why != "" {
+				s += " (" + a.Why + ")"
 			}
 			agents = append(agents, s)
 		}
