@@ -22,12 +22,12 @@ type permission struct {
 }
 
 type subscription struct {
-	Actor   string   `json:"actor"`
-	ID      string   `json:"id"`
-	Source  string   `json:"source"`
-	Type    string   `json:"type"`
-	Actions []string `json:"actions"`
-	Start   bool     `json:"start"`
+	WorkflowInstanceType string   `json:"workflow_instance_type"`
+	ID                   string   `json:"id"`
+	Source               string   `json:"source"`
+	Type                 string   `json:"type"`
+	Actions              []string `json:"actions"`
+	Start                bool     `json:"start"`
 }
 
 type schedule struct {
@@ -55,7 +55,7 @@ type approval struct {
 	New   []permission `json:"new"`
 }
 
-type extensionActor struct {
+type workflowInstance struct {
 	ID           string          `json:"id"`
 	Type         string          `json:"type"`
 	Key          string          `json:"key"`
@@ -78,7 +78,7 @@ type extension struct {
 	Connectors    []string           `json:"connectors"`
 	Versions      []extensionVersion `json:"versions,omitempty"`
 	Manifest      json.RawMessage    `json:"manifest,omitempty"`
-	Parked        []extensionActor   `json:"parked,omitempty"`
+	Parked        []workflowInstance `json:"parked,omitempty"`
 }
 
 type sdkInfo struct {
@@ -113,22 +113,23 @@ type delivery struct {
 func extensionsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "extensions",
-		Short: "The extensions your organization runs: their permissions, actors and deliveries",
+		Short: "The extensions your organization runs: their permissions, workflow instances and deliveries",
 		Long: `An extension is code your organization installs to react to events from
-GitHub, Slack and Linear, and on schedules. Its actors are small state
-machines, one per key (a pull request, say), that receive events one at a
-time. Each version declares the permissions it needs, and an owner approves
-them for that exact version before it runs.
+GitHub, Slack and Linear, and on schedules. Its workflow instances are small
+state machines, one per key (a pull request, say), that receive events one
+at a time. Each version declares the permissions it needs, and an owner
+approves them for that exact version before it runs.
 
-Use list and show to see what's installed and what it may do; actors and
-actor to debug what an extension did with an event; unpark to let a stuck
-actor go on. Registering, approving, pausing and unparking are for owners
-and need the setup scope: bree auth login --setup`,
+Use list and show to see what's installed and what it may do;
+workflow-instances and workflow-instance to debug what an extension did with
+an event; unpark to let a stuck workflow instance go on. Registering,
+approving, pausing and unparking are for owners and need the setup scope:
+bree auth login --setup`,
 	}
 	cmd.AddCommand(extensionsListCmd(app), extensionsShowCmd(app), extensionsRegisterCmd(app),
 		extensionsDecideCmd(app, "approve"), extensionsDecideCmd(app, "decline"),
 		extensionsToggleCmd(app, "pause"), extensionsToggleCmd(app, "resume"),
-		extensionsActorsCmd(app), extensionsActorCmd(app), extensionsUnparkCmd(app),
+		extensionsWorkflowInstancesCmd(app), extensionsWorkflowInstanceCmd(app), extensionsUnparkCmd(app),
 		extensionsHostingCmd(app))
 	return cmd
 }
@@ -171,12 +172,12 @@ func extensionsListCmd(app *App) *cobra.Command {
 func extensionsShowCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <name>",
-		Short: "Show an extension: its permissions, subscriptions, tools, versions and parked actors",
+		Short: "Show an extension: its permissions, subscriptions, tools, versions and parked workflow instances",
 		Long: `Show what an extension's active version may do, in the words the owner
 approved, what it subscribes to, the tools, schedules and connectors it
-provides, every version registered, and its parked actors. A pending
-version shows what it adds and which owners were asked in Slack to approve
-it, or why nobody could be. With --json, the active version's full
+provides, every version registered, and its parked workflow instances. A
+pending version shows what it adds and which owners were asked in Slack to
+approve it, or why nobody could be. With --json, the active version's full
 manifest too.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -226,7 +227,7 @@ func (a *App) printExtension(e extension) {
 				if s.Start {
 					starts = ", starting one"
 				}
-				o.Printf("  %s %s %s\n", what, o.Dim("→"), s.Actor+" actors"+starts+o.Dim(" ["+s.ID+"]"))
+				o.Printf("  %s %s %s\n", what, o.Dim("→"), s.WorkflowInstanceType+" instances"+starts+o.Dim(" ["+s.ID+"]"))
 			}
 		}
 		section(a, "Tools", e.Tools)
@@ -251,7 +252,7 @@ func (a *App) printExtension(e extension) {
 		}
 	}
 	if len(e.Parked) > 0 {
-		o.Println("\nParked actors (see: bree extensions actor <id>):")
+		o.Println("\nParked workflow instances (see: bree extensions workflow-instance <id>):")
 		rows := make([][]string, len(e.Parked))
 		for i, p := range e.Parked {
 			rows[i] = []string{p.ID, p.Type, p.Key, p.ParkedReason}
@@ -498,15 +499,15 @@ Needs the setup scope: bree auth login --setup`
 
 func extensionsToggleCmd(app *App, verb string) *cobra.Command {
 	short := "Pause an extension: it stops receiving events until resumed (owners only)"
-	long := `Pause an extension. Its actors receive nothing while it's paused; events that
-arrive meanwhile wait for it. Use it when an extension misbehaves.
+	long := `Pause an extension. Its workflow instances receive nothing while it's paused;
+events that arrive meanwhile wait for it. Use it when an extension misbehaves.
 
 Needs the setup scope: bree auth login --setup`
 	done := "Paused"
 	if verb == "resume" {
-		short = "Resume a paused extension; its actors receive what waited (owners only)"
+		short = "Resume a paused extension; its workflow instances receive what waited (owners only)"
 		long = `Resume a paused extension, including one Bree paused because its handlers
-kept failing. Its actors receive the events that waited.
+kept failing. Its workflow instances receive the events that waited.
 
 Needs the setup scope: bree auth login --setup`
 		done = "Resumed"
@@ -537,17 +538,19 @@ Needs the setup scope: bree auth login --setup`
 	}
 }
 
-func extensionsActorsCmd(app *App) *cobra.Command {
+func extensionsWorkflowInstancesCmd(app *App) *cobra.Command {
 	var status, typ string
 	cmd := &cobra.Command{
-		Use:   "actors <name>",
-		Short: "List an extension's actors, by status or type",
-		Long: `List an extension's actors: one per actor type and key, such as one per pull
-request. An active actor waits for its next event, a done one has finished,
-and a parked one stopped after a delivery kept failing: later events queue
-behind it until an owner unparks it. Inspect one with: bree extensions actor <id>`,
-		Example: `  bree extensions actors triage --status parked
-  bree extensions actors triage --type pull_request`,
+		Use:     "workflow-instances <name>",
+		Aliases: []string{"instances"},
+		Short:   "List an extension's workflow instances, by status or type",
+		Long: `List an extension's workflow instances: one per workflow instance type and
+key, such as one per pull request. An active instance waits for its next
+event, a done one has finished, and a parked one stopped after a delivery kept
+failing: later events queue behind it until an owner unparks it. Inspect one
+with: bree extensions workflow-instance <id>`,
+		Example: `  bree extensions workflow-instances triage --status parked
+  bree extensions instances triage --type pull_request`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -561,26 +564,26 @@ behind it until an owner unparks it. Inspect one with: bree extensions actor <id
 			if typ != "" {
 				q.Set("type", typ)
 			}
-			path := "/extensions/" + url.PathEscape(args[0]) + "/actors"
+			path := "/extensions/" + url.PathEscape(args[0]) + "/workflow-instances"
 			if len(q) > 0 {
 				path += "?" + q.Encode()
 			}
 			var r struct {
-				Actors []extensionActor `json:"actors"`
+				WorkflowInstances []workflowInstance `json:"workflow_instances"`
 			}
 			if err := c.Get(cmd.Context(), path, &r); err != nil {
 				return api.CLIError(err)
 			}
 			if app.Out.JSON {
-				app.Out.Object("actors", r.Actors, map[string]any{"org": c.Org, "next_cursor": nil})
+				app.Out.Object("workflow_instances", r.WorkflowInstances, map[string]any{"org": c.Org, "next_cursor": nil})
 				return nil
 			}
-			if len(r.Actors) == 0 {
-				app.Out.Printf("No actors.\n")
+			if len(r.WorkflowInstances) == 0 {
+				app.Out.Printf("No workflow instances.\n")
 				return nil
 			}
-			rows := make([][]string, len(r.Actors))
-			for i, a := range r.Actors {
+			rows := make([][]string, len(r.WorkflowInstances))
+			for i, a := range r.WorkflowInstances {
 				st := a.Status
 				if a.ParkedReason != "" {
 					st += ": " + a.ParkedReason
@@ -591,20 +594,21 @@ behind it until an owner unparks it. Inspect one with: bree extensions actor <id
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&status, "status", "", "only actors with this status: active, parked or done")
-	cmd.Flags().StringVar(&typ, "type", "", "only actors of this type")
+	cmd.Flags().StringVar(&status, "status", "", "only workflow instances with this status: active, parked or done")
+	cmd.Flags().StringVar(&typ, "type", "", "only workflow instances of this type")
 	return cmd
 }
 
-func extensionsActorCmd(app *App) *cobra.Command {
+func extensionsWorkflowInstanceCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "actor <id>",
-		Short: "Show an actor's state and its recent deliveries, with their calls and errors",
-		Long: `Show an actor's state, and its recent deliveries: each event, timer or wait
-it handled, how many attempts it took, the last error, and the calls the
-handler made (to GitHub, Slack, tasks and the rest) with their requests and
-responses. Use it to find out why an actor is parked or did something
-unexpected.`,
+		Use:     "workflow-instance <id>",
+		Aliases: []string{"instance"},
+		Short:   "Show a workflow instance's state and its recent deliveries, with their calls and errors",
+		Long: `Show a workflow instance's state, and its recent deliveries: each event,
+timer or wait it handled, how many attempts it took, the last error, and the
+calls the handler made (to GitHub, Slack, tasks and the rest) with their
+requests and responses. Use it to find out why an instance is parked or did
+something unexpected.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -612,29 +616,29 @@ unexpected.`,
 				return err
 			}
 			var r struct {
-				Actor      extensionActor `json:"actor"`
-				Deliveries []delivery     `json:"deliveries"`
+				WorkflowInstance workflowInstance `json:"workflow_instance"`
+				Deliveries       []delivery       `json:"deliveries"`
 			}
-			if err := c.Get(cmd.Context(), "/extension-actors/"+url.PathEscape(args[0]), &r); err != nil {
+			if err := c.Get(cmd.Context(), "/workflow-instances/"+url.PathEscape(args[0]), &r); err != nil {
 				return api.CLIError(err)
 			}
 			if app.Out.JSON {
-				app.Out.Object("actor", r.Actor, map[string]any{"org": c.Org, "deliveries": r.Deliveries})
+				app.Out.Object("workflow_instance", r.WorkflowInstance, map[string]any{"org": c.Org, "deliveries": r.Deliveries})
 				return nil
 			}
-			app.printActor(r.Actor, r.Deliveries)
+			app.printWorkflowInstance(r.WorkflowInstance, r.Deliveries)
 			return nil
 		},
 	}
 }
 
-func (a *App) printActor(act extensionActor, ds []delivery) {
+func (a *App) printWorkflowInstance(wi workflowInstance, ds []delivery) {
 	o := a.Out
-	o.Printf("%s %s, %s, updated %s\n", o.Bold(act.Type), act.Key, act.Status, act.UpdatedAt)
-	if act.ParkedReason != "" {
-		o.Printf("Parked: %s\nLet it go on: bree extensions unpark %s (retry), or --skip the event\n", act.ParkedReason, act.ID)
+	o.Printf("%s %s, %s, updated %s\n", o.Bold(wi.Type), wi.Key, wi.Status, wi.UpdatedAt)
+	if wi.ParkedReason != "" {
+		o.Printf("Parked: %s\nLet it go on: bree extensions unpark %s (retry), or --skip the event\n", wi.ParkedReason, wi.ID)
 	}
-	o.Printf("\nState:\n%s\n", indent(pretty(act.State), "  "))
+	o.Printf("\nState:\n%s\n", indent(pretty(wi.State), "  "))
 	if len(ds) == 0 {
 		o.Printf("\nNo deliveries.\n")
 		return
@@ -697,13 +701,14 @@ func indent(s, prefix string) string {
 func extensionsUnparkCmd(app *App) *cobra.Command {
 	var skip bool
 	cmd := &cobra.Command{
-		Use:   "unpark <actor-id>",
-		Short: "Let a parked actor go on: retry its failed delivery, or --skip it (owners only)",
-		Long: `A parked actor stopped because a delivery kept failing; later events wait
-behind it. Unparking retries that delivery, so fix the cause first (often a
-new version of the extension). --skip drops the failed delivery instead and
-goes on with the next: the actor never sees that event, so use it only when
-missing it is safe. See why it parked: bree extensions actor <id>
+		Use:   "unpark <workflow-instance-id>",
+		Short: "Let a parked workflow instance go on: retry its failed delivery, or --skip it (owners only)",
+		Long: `A parked workflow instance stopped because a delivery kept failing; later
+events wait behind it. Unparking retries that delivery, so fix the cause first
+(often a new version of the extension). --skip drops the failed delivery
+instead and goes on with the next: the instance never sees that event, so use
+it only when missing it is safe. See why it parked:
+bree extensions workflow-instance <id>
 
 Needs the setup scope: bree auth login --setup`,
 		Args: usageArgs(cobra.ExactArgs(1)),
@@ -713,9 +718,9 @@ Needs the setup scope: bree auth login --setup`,
 				return err
 			}
 			var r struct {
-				Actor extensionActor `json:"actor"`
+				WorkflowInstance workflowInstance `json:"workflow_instance"`
 			}
-			if err := c.Post(cmd.Context(), "/extension-actors/"+url.PathEscape(args[0])+"/unpark", map[string]any{"skip": skip}, &r); err != nil {
+			if err := c.Post(cmd.Context(), "/workflow-instances/"+url.PathEscape(args[0])+"/unpark", map[string]any{"skip": skip}, &r); err != nil {
 				return api.CLIError(err)
 			}
 			result := "retried"
@@ -723,13 +728,13 @@ Needs the setup scope: bree auth login --setup`,
 				result = "skipped"
 			}
 			if app.Out.JSON {
-				app.Out.Object("actor", r.Actor, map[string]any{"org": c.Org, "result": result, "dry_run": false})
+				app.Out.Object("workflow_instance", r.WorkflowInstance, map[string]any{"org": c.Org, "result": result, "dry_run": false})
 				return nil
 			}
 			if skip {
-				app.Out.Printf("Unparked %s %s, skipping the failed delivery; it's %s.\n", r.Actor.Type, r.Actor.Key, r.Actor.Status)
+				app.Out.Printf("Unparked %s %s, skipping the failed delivery; it's %s.\n", r.WorkflowInstance.Type, r.WorkflowInstance.Key, r.WorkflowInstance.Status)
 			} else {
-				app.Out.Printf("Unparked %s %s; its failed delivery runs again. It's %s.\n", r.Actor.Type, r.Actor.Key, r.Actor.Status)
+				app.Out.Printf("Unparked %s %s; its failed delivery runs again. It's %s.\n", r.WorkflowInstance.Type, r.WorkflowInstance.Key, r.WorkflowInstance.Status)
 			}
 			return nil
 		},

@@ -136,7 +136,7 @@ ADR 0030 in the home repo: extensions are code an organization installs, and an 
 |---|---|---|
 | E1 | **Permissions are shown as the core words them,** never from strings the extension supplies: `bree extensions show` and `register` print the core's area and detail lines. | Built |
 | E2 | **Registering asks before approving.** `bree extensions register <url>` lists the version's permissions, marks the new ones, and asks at a terminal; `--yes` approves, and without a terminal the version stays pending and the command exits 7. The worker's secret comes from `--secret`, `$BREE_WORKER_SECRET` or a hidden prompt, and is never printed. | Built |
-| E3 | **Actors are debuggable from the CLI.** `bree extensions actors` filters by status and type; `actor` shows state and recent deliveries with their calls and errors; `unpark` retries or `--skip`s the failed delivery. | Built |
+| E3 | **Workflow instances are debuggable from the CLI.** `bree extensions workflow-instances` filters by status and type; `workflow-instance` shows state and recent deliveries with their calls and errors; `unpark` retries or `--skip`s the failed delivery. | Built |
 | E4 | **Authors find events from the CLI.** `bree events types` lists what the organization receives; `bree events samples <source> <type>` shows redacted samples and the paths in their payloads. | Built |
 
 ## Network

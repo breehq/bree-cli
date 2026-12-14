@@ -11,7 +11,7 @@ type hostedWorker struct {
 	Extension     string `json:"extension"`
 	Version       string `json:"version"`
 	VersionStatus string `json:"version_status"`
-	Actor         string `json:"actor"`
+	Sandbox       string `json:"sandbox"`
 	Status        string `json:"status"`
 	Error         string `json:"error"`
 	Suspended     bool   `json:"suspended"`
