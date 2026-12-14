@@ -91,6 +91,7 @@ func newRoot(app *App) *cobra.Command {
 
 	root.AddCommand(activityCmd(app), buildsCmd(app), authCmd(app), profileCmd(app), orgsCmd(app), membersCmd(app), invitesCmd(app),
 		secretsCmd(app), networkCmd(app), extensionsCmd(app), eventsCmd(app), environmentsCmd(app), gitCmd(app), slackCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
+	root.SetHelpCommand(helpCmd(app, root))
 	return root
 }
 
