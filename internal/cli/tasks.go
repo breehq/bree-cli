@@ -41,8 +41,23 @@ type task struct {
 	Messages        []taskMessage `json:"messages"`
 	Build           *taskBuild    `json:"build"`
 	Moving          string        `json:"moving"`
+	Expired         *taskExpired  `json:"expired"`
 	// MessageID is a new task's first message: its instructions.
 	MessageID string `json:"message_id,omitempty"`
+}
+
+// taskExpired says when and why a task ended by itself; its sandbox is gone.
+type taskExpired struct {
+	At     string `json:"at"`
+	Reason string `json:"reason"`
+}
+
+func (e taskExpired) describe() string {
+	why := "after a time without activity"
+	if e.Reason == "pull_request_closed" {
+		why = "after its pull request was merged or closed"
+	}
+	return fmt.Sprintf("%s %s; start a new task on its branch to carry on", clock(e.At), why)
 }
 
 type taskRun struct {
@@ -134,10 +149,12 @@ func tasksCmd(app *App) *cobra.Command {
 		Long: `A task is a task agent working in its own workspace: a clone of one of the
 organization's repositories. Bree starts tasks from conversations, and you, or
 your own agent, can start them directly. Anyone who can read the repository
-can watch a task and steer it while it works.`,
+can watch a task and steer it while it works. A task expires a while after its
+pull request is merged or closed, or after a time without activity (see
+bree tasks settings); its sandbox is deleted and its history kept.`,
 	}
 	cmd.AddCommand(tasksStartCmd(app), tasksListCmd(app), tasksShowCmd(app), tasksEnvironmentCmd(app), tasksSayCmd(app),
-		tasksWatchCmd(app), tasksStopCmd(app), tasksCancelCmd(app))
+		tasksWatchCmd(app), tasksStopCmd(app), tasksCancelCmd(app), taskSettingsCmd(app))
 	return cmd
 }
 
@@ -215,6 +232,9 @@ func tasksShowCmd(app *App) *cobra.Command {
 			}
 			app.Out.Printf("%s %s\n", app.Out.Bold(t.Title), app.Out.Dim(t.ID))
 			app.Out.Printf("Status     %s (%s)\n", t.Status, plural(t.Runs, "run", "runs"))
+			if t.Expired != nil {
+				app.Out.Printf("Expired    %s\n", t.Expired.describe())
+			}
 			app.Out.Printf("Repository %s\n", t.Repository)
 			if t.Branch != "" {
 				app.Out.Printf("Branch     %s\n", t.Branch)
@@ -520,7 +540,7 @@ func tasksListCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&branch, "branch", "", "only tasks working on this branch")
 	cmd.Flags().IntVar(&pr, "pr", 0, "only tasks on this pull request")
 	cmd.Flags().StringVar(&status, "status", "", "only tasks with this status")
-	cmd.Flags().BoolVar(&open, "open", false, "leave out cancelled tasks")
+	cmd.Flags().BoolVar(&open, "open", false, "leave out cancelled and expired tasks")
 	return cmd
 }
 

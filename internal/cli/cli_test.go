@@ -105,6 +105,16 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					out["slack"] = map[string]any{"status": "failed", "error": "nobody in Acme goes by " + body["slack"].(string)}
 				}
 				reply(201, out)
+			case "/api/v0/task-settings":
+				settings := map[string]any{"pull_request_closed_hours": 24, "inactive_hours": 336,
+					"defaults": map[string]any{"pull_request_closed_hours": true, "inactive_hours": true}}
+				if r.Method == http.MethodPatch {
+					if v, ok := body["inactive_hours"].(float64); ok {
+						settings["inactive_hours"] = v
+						settings["defaults"].(map[string]any)["inactive_hours"] = false
+					}
+				}
+				reply(200, map[string]any{"task_settings": settings})
 			case "/api/v0/orgs":
 				reply(200, map[string]any{"organizations": f.orgs})
 			case "/api/v0/secrets/seed-key":
@@ -604,6 +614,43 @@ func TestToolCachesListAndEvict(t *testing.T) {
 	}
 	if r := run(t, "environments", "tool-caches", "evict", "npm"); r.code != 0 {
 		t.Fatalf("evict: exit %d: %s", r.code, r.err)
+	}
+}
+
+func TestTaskSettingsShowAndSet(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	if r := run(t, "tasks", "settings"); r.code != 0 || lines(t, r.stdout)[0]["task_settings"].(map[string]any)["inactive_hours"] != 336.0 {
+		t.Fatalf("settings: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if r := run(t, "tasks", "settings", "set", "--after-inactive", "30d", "--default-after-pr-closed"); r.code != 0 {
+		t.Fatalf("set: exit %d: %s", r.code, r.err)
+	}
+	f.mu.Lock()
+	body := f.bodies["PATCH /api/v0/task-settings"]
+	f.mu.Unlock()
+	if v, ok := body["pull_request_closed_hours"]; body["inactive_hours"] != 720.0 || !ok || v != nil {
+		t.Fatalf("patched %v", body)
+	}
+	if r := run(t, "tasks", "settings", "set", "--after-inactive", "90m"); r.code == 0 {
+		t.Fatalf("a part of an hour should be refused")
+	}
+	if r := run(t, "tasks", "settings", "set"); r.code == 0 {
+		t.Fatalf("setting nothing should be refused")
+	}
+}
+
+func TestParseHours(t *testing.T) {
+	for in, want := range map[string]int{"14d": 336, "36h": 36, "0h": 0, "1h0m": 1} {
+		if got, err := parseHours(in); err != nil || got != want {
+			t.Errorf("parseHours(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"1.5d", "-2d", "30m", "soon"} {
+		if _, err := parseHours(in); err == nil {
+			t.Errorf("parseHours(%q) should fail", in)
+		}
 	}
 }
 
