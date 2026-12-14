@@ -126,6 +126,9 @@ func eventLine(e map[string]any) string {
 		text = fmt.Sprintf("task started: %q in %s", str("title"), str("repository"))
 	case "task.status":
 		text = fmt.Sprintf("task %s: %s", clip(str("task_id"), 8), str("status"))
+		if r := str("reason"); r != "" {
+			text += " (" + strings.ReplaceAll(r, "_", " ") + ")"
+		}
 	case "build":
 		if step := str("step"); step != "" {
 			text = fmt.Sprintf("build %s: %s %s", str("environment"), step, str("status"))
