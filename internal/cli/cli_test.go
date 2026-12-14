@@ -239,7 +239,7 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(200, map[string]any{"extension": map[string]any{"name": "triage", "status": "active", "version": "url:abc",
 					"sdk":           map[string]string{"name": "bree-ts", "version": "0.1.0"},
 					"permissions":   []map[string]string{{"area": "github", "detail": "write pull_requests"}},
-					"subscriptions": []map[string]any{{"actor": "pull_request", "id": "opened", "source": "github", "type": "pull_request", "actions": []string{"opened"}, "start": true}},
+					"subscriptions": []map[string]any{{"workflow_instance_type": "pull_request", "id": "opened", "source": "github", "type": "pull_request", "actions": []string{"opened"}, "start": true}},
 					"tools":         []string{"triage_now"}, "schedules": []map[string]string{{"id": "nightly", "cron": "0 3 * * *"}}, "connectors": []string{},
 					"versions": []map[string]any{{"id": "v1", "digest": "url:abc", "status": "active", "origin": "url"}},
 					"manifest": map[string]any{"name": "triage"},
@@ -251,23 +251,23 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					status = "paused"
 				}
 				reply(200, map[string]any{"extension": map[string]any{"name": "triage", "status": status}})
-			case "/api/v0/extensions/triage/actors":
+			case "/api/v0/extensions/triage/workflow-instances":
 				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
-				reply(200, map[string]any{"actors": []map[string]any{{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted"}}})
+				reply(200, map[string]any{"workflow_instances": []map[string]any{{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted"}}})
 			case "/api/v0/extension-versions/v2/approve", "/api/v0/extension-versions/v2/decline":
 				status := "active"
 				if strings.HasSuffix(r.URL.Path, "decline") {
 					status = "declined"
 				}
 				reply(200, map[string]any{"version": map[string]any{"id": "v2", "digest": "url:abcdef0123456789", "status": status}})
-			case "/api/v0/extension-actors/a1":
+			case "/api/v0/workflow-instances/a1":
 				reply(200, map[string]any{
-					"actor": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted", "state": map[string]any{"stage": "review"}},
+					"workflow_instance": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted", "state": map[string]any{"stage": "review"}},
 					"deliveries": []map[string]any{{"id": "d1", "kind": "event", "subscription": "opened", "status": "failed", "attempts": 5, "last_error": "boom",
 						"calls": []map[string]any{{"seq": 1, "action": "github.comment", "status": "error", "request": map[string]any{"body": "hi"}, "response": map[string]any{"status": 403}}}}},
 				})
-			case "/api/v0/extension-actors/a1/unpark":
-				reply(200, map[string]any{"actor": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "active"}})
+			case "/api/v0/workflow-instances/a1/unpark":
+				reply(200, map[string]any{"workflow_instance": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "active"}})
 			case "/api/v0/event-types":
 				reply(200, map[string]any{"types": []map[string]any{{"source": "github", "type": "pull_request", "actions": []string{"opened"}, "count": 3, "last": "2026-12-10T00:00:00Z"}}})
 			case "/api/v0/event-samples":
@@ -896,23 +896,29 @@ func TestExtensionsShowListAndDecide(t *testing.T) {
 	}
 }
 
-func TestExtensionActorsAndUnpark(t *testing.T) {
+func TestWorkflowInstancesAndUnpark(t *testing.T) {
 	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
 	srv := setup(t, f)
 	run(t, "auth", "login", "--server", srv.URL)
 
-	r := run(t, "extensions", "actors", "triage", "--status", "parked", "--type", "pull_request")
-	if r.code != 0 || len(lines(t, r.stdout)[0]["actors"].([]any)) != 1 {
-		t.Fatalf("actors: exit %d: %s %s", r.code, r.stdout, r.err)
+	r := run(t, "extensions", "workflow-instances", "triage", "--status", "parked", "--type", "pull_request")
+	if r.code != 0 || len(lines(t, r.stdout)[0]["workflow_instances"].([]any)) != 1 {
+		t.Fatalf("workflow-instances: exit %d: %s %s", r.code, r.stdout, r.err)
 	}
 	if last := f.requests[len(f.requests)-1]; !strings.HasSuffix(last, "?status=parked&type=pull_request") {
-		t.Errorf("actors query: %s", last)
+		t.Errorf("workflow-instances query: %s", last)
+	}
+	if r := run(t, "extensions", "instances", "triage"); r.code != 0 {
+		t.Errorf("instances alias: exit %d: %s", r.code, r.err)
 	}
 
-	r = run(t, "extensions", "actor", "a1")
+	r = run(t, "extensions", "workflow-instance", "a1")
 	out := lines(t, r.stdout)[0]
-	if r.code != 0 || out["actor"].(map[string]any)["state"].(map[string]any)["stage"] != "review" {
-		t.Fatalf("actor: exit %d: %s", r.code, r.stdout)
+	if r.code != 0 || out["workflow_instance"].(map[string]any)["state"].(map[string]any)["stage"] != "review" {
+		t.Fatalf("workflow-instance: exit %d: %s", r.code, r.stdout)
+	}
+	if r := run(t, "extensions", "instance", "a1"); r.code != 0 {
+		t.Errorf("instance alias: exit %d: %s", r.code, r.err)
 	}
 	call := out["deliveries"].([]any)[0].(map[string]any)["calls"].([]any)[0].(map[string]any)
 	if call["action"] != "github.comment" || call["response"].(map[string]any)["status"] != float64(403) {
@@ -927,7 +933,7 @@ func TestExtensionActorsAndUnpark(t *testing.T) {
 		if r := run(t, args...); r.code != 0 {
 			t.Fatalf("unpark: exit %d: %s", r.code, r.err)
 		}
-		if got := f.bodies["POST /api/v0/extension-actors/a1/unpark"]["skip"]; got != skip {
+		if got := f.bodies["POST /api/v0/workflow-instances/a1/unpark"]["skip"]; got != skip {
 			t.Errorf("unpark skip=%v sent %v", skip, got)
 		}
 	}
@@ -962,7 +968,7 @@ func TestExtensionTextOutput(t *testing.T) {
 	app.Out.JSON = false
 	app.printExtension(extension{Name: "triage", Status: "active", Version: "url:abcdef0123456789abcdef",
 		Permissions: []permission{{"github", "write pull_requests"}}, Tools: []string{"triage_now"}})
-	app.printActor(extensionActor{ID: "a1", Type: "pull_request", Key: "acme/api#7", Status: "parked", ParkedReason: "retries exhausted",
+	app.printWorkflowInstance(workflowInstance{ID: "a1", Type: "pull_request", Key: "acme/api#7", Status: "parked", ParkedReason: "retries exhausted",
 		State: json.RawMessage(`{"stage":"review"}`)}, []delivery{{Kind: "event", Status: "failed", Attempts: 5, LastError: "boom",
 		Calls: []journalCall{{Seq: 1, Action: "github.comment", Status: "error", Request: json.RawMessage(`{"body":"hi"}`)}}}})
 	app.printExtension(extension{Name: "triage", Status: "active", Versions: []extensionVersion{
@@ -982,5 +988,16 @@ func TestExtensionTextOutput(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
+	}
+}
+
+func TestActivityLines(t *testing.T) {
+	snap := json.RawMessage(`{"organization":{"name":"acme"},"sandboxes":[{"state":"running"},{"state":"suspended"}],"workers":[{}]}`)
+	if got := snapshotLine(snap); got != "Following acme: 1 sandboxes awake, 1 frozen, 1 workers." {
+		t.Errorf("snapshot: %q", got)
+	}
+	got := eventLine(map[string]any{"kind": "sandbox", "sandbox": "f-abc", "state": "running", "previous": "resuming", "previous_ms": 420.0, "node": "core1"})
+	if !strings.HasSuffix(got, "core1  f-abc: awake in 420 ms") {
+		t.Errorf("event: %q", got)
 	}
 }

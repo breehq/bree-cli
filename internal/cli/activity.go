@@ -66,14 +66,14 @@ The same stream draws the activity page: <server>/activity?org=<organization>.`,
 func snapshotLine(raw json.RawMessage) string {
 	var s struct {
 		Organization struct{ Name string } `json:"organization"`
-		Actors       []struct {
+		Sandboxes    []struct {
 			State string `json:"state"`
-		} `json:"actors"`
+		} `json:"sandboxes"`
 		Workers []any `json:"workers"`
 	}
 	_ = json.Unmarshal(raw, &s)
 	running, frozen := 0, 0
-	for _, a := range s.Actors {
+	for _, a := range s.Sandboxes {
 		switch a.State {
 		case "running", "resuming":
 			running++
@@ -91,7 +91,7 @@ func eventLine(e map[string]any) string {
 	if t, err := time.Parse(time.RFC3339Nano, str("at")); err == nil {
 		at = t.Local().Format("15:04:05")
 	}
-	who := str("actor")
+	who := str("sandbox")
 	var text string
 	switch str("kind") {
 	case "slack.message":
@@ -102,7 +102,7 @@ func eventLine(e map[string]any) string {
 		text = fmt.Sprintf("%s: creating its sandbox", who)
 	case "agent.created":
 		text = fmt.Sprintf("%s: sandbox ready", who)
-	case "actor":
+	case "sandbox":
 		state, prev := str("state"), str("previous")
 		switch {
 		case state == "running" && prev == "resuming":
