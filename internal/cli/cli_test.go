@@ -291,6 +291,8 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					status = "declined"
 				}
 				reply(200, map[string]any{"version": map[string]any{"id": "v2", "digest": "url:abcdef0123456789", "status": status}})
+			case "/api/v0/extension-versions/v1/approve":
+				reply(200, map[string]any{"version": map[string]any{"id": "v1", "digest": "build:0123456789abcdef", "status": "pending"}})
 			case "/api/v0/workflow-instances/a1":
 				reply(200, map[string]any{
 					"workflow_instance": map[string]any{"id": "a1", "type": "pull_request", "key": "acme/api#7", "status": "parked", "parked_reason": "retries exhausted", "state": map[string]any{"stage": "review"}},
@@ -925,6 +927,9 @@ func TestExtensionsShowListAndDecide(t *testing.T) {
 		if r.code != 0 || lines(t, r.stdout)[0]["version"].(map[string]any)["status"] != want {
 			t.Errorf("%s: exit %d: %s", verb, r.code, r.stdout)
 		}
+	}
+	if r := run(t, "extensions", "approve", "v1"); r.code != 0 || lines(t, r.stdout)[0]["version"].(map[string]any)["status"] != "pending" {
+		t.Errorf("approving a version whose worker is starting: exit %d: %s", r.code, r.stdout)
 	}
 	for verb, want := range map[string]string{"pause": "paused", "resume": "active"} {
 		r := run(t, "extensions", verb, "triage")

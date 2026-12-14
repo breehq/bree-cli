@@ -464,8 +464,10 @@ func extensionsDecideCmd(app *App, verb string) *cobra.Command {
 	short := "Approve a pending version's permissions and make it the active version (owners only)"
 	long := `Approve a pending version of an extension: the permissions it lists, for
 exactly that version (its digest). It becomes the extension's active version
-at once. A later version that needs more permissions waits for approval
-again. Find pending versions with: bree extensions show <name>
+once its worker is ready, at once if it already is. Approving a superseded
+version rolls back to it; if its worker was retired, Bree starts a new one
+first. A later version that needs more permissions waits for approval again.
+Find versions with: bree extensions show <name>
 
 Only an owner, in person, can approve: agents can't.
 
@@ -498,6 +500,10 @@ Needs the setup scope: bree auth login --setup`
 			}
 			if app.Out.JSON {
 				app.Out.Object("version", r.Version, map[string]any{"org": c.Org, "result": strings.ToLower(done), "dry_run": false})
+				return nil
+			}
+			if verb == "approve" && r.Version.Status == "pending" {
+				app.Out.Printf("%s version %s (%s); it goes live once its worker is ready.\n", done, r.Version.ID, shortDigest(r.Version.Digest))
 				return nil
 			}
 			app.Out.Printf("%s version %s (%s); it's %s.\n", done, r.Version.ID, shortDigest(r.Version.Digest), r.Version.Status)
