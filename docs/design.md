@@ -138,6 +138,7 @@ ADR 0030 in the home repo: extensions are code an organization installs, and an 
 | E2 | **Registering asks before approving.** `bree extensions register <url>` lists the version's permissions, marks the new ones, and asks at a terminal; `--yes` approves, and without a terminal the version stays pending and the command exits 7. The worker's secret comes from `--secret`, `$BREE_WORKER_SECRET` or a hidden prompt, and is never printed. | Built |
 | E3 | **Workflow instances are debuggable from the CLI.** `bree extensions workflow-instances` filters by status and type; `workflow-instance` shows state and recent deliveries with their calls and errors; `unpark` retries or `--skip`s the failed delivery. | Built |
 | E4 | **Authors find events from the CLI.** `bree events types` lists what the organization receives; `bree events samples <source> <type>` shows redacted samples and the paths in their payloads. | Built |
+| E5 | **Retention is visible and set by owners.** `bree extensions show` lists workflow instances by status, their state size, the largest and the one idle longest, each type's idle period and whether the extension declared it, and the limits with how much is used, warning at 80% and saying when one is reached. `bree extensions settings set --idle-expiry 45d` changes the organization's idle period, `limits <name> --max-workflow-instances N --max-state 200MB` the ceilings (binary units), and `prune <name> --idle-over 30d` marks long-idle workflow instances done after confirming, or with `--yes`. | Built |
 
 ## Network
 

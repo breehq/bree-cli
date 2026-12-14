@@ -79,6 +79,9 @@ type extension struct {
 	Versions      []extensionVersion `json:"versions,omitempty"`
 	Manifest      json.RawMessage    `json:"manifest,omitempty"`
 	Parked        []workflowInstance `json:"parked,omitempty"`
+	Limits        *extensionLimits   `json:"limits,omitempty"`
+	Usage         *extensionUsage    `json:"usage,omitempty"`
+	IdleExpiry    []idleExpiry       `json:"idle_expiry,omitempty"`
 }
 
 type sdkInfo struct {
@@ -122,15 +125,16 @@ approves them for that exact version before it runs.
 
 Use list and show to see what's installed and what it may do;
 workflow-instances and workflow-instance to debug what an extension did with
-an event; unpark to let a stuck workflow instance go on. Registering,
-approving, pausing and unparking are for owners and need the setup scope:
-bree auth login --setup`,
+an event; unpark to let a stuck workflow instance go on; settings, limits
+and prune to keep workflow instances from piling up. Changing settings and
+limits, and pruning, are for owners. Registering, approving, pausing and
+unparking are for owners and need the setup scope: bree auth login --setup`,
 	}
 	cmd.AddCommand(extensionsListCmd(app), extensionsShowCmd(app), extensionsRegisterCmd(app),
 		extensionsDecideCmd(app, "approve"), extensionsDecideCmd(app, "decline"),
 		extensionsToggleCmd(app, "pause"), extensionsToggleCmd(app, "resume"),
 		extensionsWorkflowInstancesCmd(app), extensionsWorkflowInstanceCmd(app), extensionsUnparkCmd(app),
-		extensionsHostingCmd(app))
+		extensionsHostingCmd(app), extensionSettingsCmd(app), extensionsLimitsCmd(app), extensionsPruneCmd(app))
 	return cmd
 }
 
@@ -172,13 +176,17 @@ func extensionsListCmd(app *App) *cobra.Command {
 func extensionsShowCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <name>",
-		Short: "Show an extension: its permissions, subscriptions, tools, versions and parked workflow instances",
+		Short: "Show an extension: its permissions, subscriptions, tools, versions, workflow instances and limits",
 		Long: `Show what an extension's active version may do, in the words the owner
 approved, what it subscribes to, the tools, schedules and connectors it
 provides, every version registered, and its parked workflow instances. A
 pending version shows what it adds and which owners were asked in Slack to
-approve it, or why nobody could be. With --json, the active version's full
-manifest too.`,
+approve it, or why nobody could be.
+
+It also shows the extension's workflow instances by status, the size of their
+state, the largest one and the one idle longest, how long each workflow
+instance type may stay idle, and the extension's limits with how much of each
+is used. With --json, the active version's full manifest too.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -259,6 +267,7 @@ func (a *App) printExtension(e extension) {
 		}
 		o.Table([]string{"id", "type", "key", "reason"}, rows)
 	}
+	a.printRetention(e)
 }
 
 func (a *App) printApproval(v extensionVersion) {
