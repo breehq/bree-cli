@@ -122,7 +122,16 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					reply(422, map[string]string{"error": "invalid", "message": "bad token"})
 					return
 				}
+				if r.Method == http.MethodPatch {
+					reply(200, map[string]any{"app": map[string]string{"app_id": "A1", "name": "Bree"}, "scopes": []string{"chat:write", "channels:read", "groups:read"}})
+					return
+				}
 				reply(201, map[string]any{"app": map[string]string{"app_id": "A1", "name": "Bree"}})
+			case "/api/v0/slack/channels":
+				f.requests[len(f.requests)-1] += " ?" + r.URL.RawQuery
+				reply(200, map[string]any{"channels": []map[string]any{
+					{"id": "C0REVIEW", "name": "pr-reviews", "private": false, "bree_member": true},
+					{"id": "C0SECRET", "name": "pr-secret", "private": true, "bree_member": true}}})
 			case "/api/v0/slack":
 				reply(200, map[string]any{"app": map[string]string{"app_id": "A1", "name": "Bree"},
 					"connections": []map[string]string{{"team_id": "T1", "team": "Acme", "status": "active"}},
@@ -480,6 +489,32 @@ func TestSlackAppTokenComesFromStdinAndLinksPointAtTheCore(t *testing.T) {
 	}
 	if r := run(t, "auth", "link", "github"); !strings.Contains(r.stdout, "https://bree.example.test/link/github") {
 		t.Fatalf("auth link: %s %s", r.stdout, r.err)
+	}
+}
+
+func TestSlackChannelsAndAppUpdate(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+
+	r := run(t, "slack", "channels", "--name", "#pr")
+	chans := lines(t, r.stdout)[0]["channels"].([]any)
+	if r.code != 0 || len(chans) != 2 || chans[1].(map[string]any)["id"] != "C0SECRET" {
+		t.Fatalf("channels: exit %d: %s %s", r.code, r.stdout, r.err)
+	}
+	if last := f.requests[len(f.requests)-1]; !strings.HasSuffix(last, "?name=%23pr") {
+		t.Errorf("channels query: %s", last)
+	}
+
+	r = runWithStdin(t, "xoxe.xoxp-1-secret\n", "slack", "app", "update")
+	if r.code != 0 || strings.Contains(r.stdout+r.err, "secret") {
+		t.Fatalf("update: exit %d, or the token was echoed: %s%s", r.code, r.stdout, r.err)
+	}
+	if f.bodies["PATCH /api/v0/slack/app"]["configuration_token"] != "xoxe.xoxp-1-secret" {
+		t.Errorf("update sent %v", f.bodies["PATCH /api/v0/slack/app"])
+	}
+	if r := runWithStdin(t, "xoxb-wrong\n", "slack", "app", "update"); r.code != clierr.ExitUsage {
+		t.Errorf("a bot token was taken: exit %d", r.code)
 	}
 }
 
@@ -883,8 +918,20 @@ func TestExtensionTextOutput(t *testing.T) {
 	app.printActor(extensionActor{ID: "a1", Type: "pull_request", Key: "acme/api#7", Status: "parked", ParkedReason: "retries exhausted",
 		State: json.RawMessage(`{"stage":"review"}`)}, []delivery{{Kind: "event", Status: "failed", Attempts: 5, LastError: "boom",
 		Calls: []journalCall{{Seq: 1, Action: "github.comment", Status: "error", Request: json.RawMessage(`{"body":"hi"}`)}}}})
+	app.printExtension(extension{Name: "triage", Status: "active", Versions: []extensionVersion{
+		{ID: "v2", Digest: "build:0123456789abcdef", Status: "pending", Approval: &approval{Error: "no owner has linked their Slack account (bree slack link)",
+			New: []permission{{"Slack", "post in #pr-reviews (C0REVIEW)"}}}},
+		{ID: "v3", Digest: "build:fedcba9876543210", Status: "pending", Approval: &approval{Asked: []string{"ada", "carol"}}}}})
+	if err := printHosting(app, "acme", &hosting{Repository: "acme/ext", Environment: "extensions", Status: "deployed",
+		Waiting: []waitingVersion{{Extension: "triage", VersionID: "v2", Version: "build:0123456789abcdef", Error: "Slack isn't connected"}}}); err != nil {
+		t.Fatal(err)
+	}
+	app.printSlackChannels([]slackChannel{{ID: "C0REVIEW", Name: "pr-reviews", BreeMember: true}, {ID: "C0SECRET", Name: "pr-secret", Private: true}})
 	text := out.String()
-	for _, want := range []string{"version url:abcdef012345", "github  write pull_requests", "triage_now", "bree extensions unpark a1", `"stage": "review"`, "1. github.comment error", "error boom"} {
+	for _, want := range []string{"version url:abcdef012345", "github  write pull_requests", "triage_now", "bree extensions unpark a1", `"stage": "review"`, "1. github.comment error", "error boom",
+		"Waiting for approval: v2 (build:0123456789ab)", "Slack  post in #pr-reviews (C0REVIEW)", "! Nobody was asked: no owner has linked their Slack account",
+		"bree extensions approve v2", "Asked in Slack: ada, carol", "triage build:0123456789ab (v2)", "! Nobody was asked: Slack isn't connected",
+		"#pr-reviews", "C0SECRET", "private"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}

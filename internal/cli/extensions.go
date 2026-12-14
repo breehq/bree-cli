@@ -45,6 +45,14 @@ type extensionVersion struct {
 	Permissions []permission `json:"permissions"`
 	ApprovedAt  string       `json:"approved_at"`
 	InsertedAt  string       `json:"inserted_at"`
+	Approval    *approval    `json:"approval,omitempty"`
+}
+
+// approval is a pending version's request: what's new, who was asked, or why nobody was.
+type approval struct {
+	Asked []string     `json:"asked"`
+	Error string       `json:"error"`
+	New   []permission `json:"new"`
 }
 
 type extensionActor struct {
@@ -166,8 +174,9 @@ func extensionsShowCmd(app *App) *cobra.Command {
 		Short: "Show an extension: its permissions, subscriptions, tools, versions and parked actors",
 		Long: `Show what an extension's active version may do, in the words the owner
 approved, what it subscribes to, the tools, schedules and connectors it
-provides, every version registered (pending ones wait for an owner's
-approval), and its parked actors. With --json, the active version's full
+provides, every version registered, and its parked actors. A pending
+version shows what it adds and which owners were asked in Slack to approve
+it, or why nobody could be. With --json, the active version's full
 manifest too.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -235,6 +244,11 @@ func (a *App) printExtension(e extension) {
 			rows[i] = []string{v.ID, shortDigest(v.Digest), v.Status, v.Origin, day(v.InsertedAt), day(v.ApprovedAt)}
 		}
 		o.Table([]string{"id", "digest", "status", "origin", "registered", "approved"}, rows)
+		for _, v := range e.Versions {
+			if v.Approval != nil {
+				a.printApproval(v)
+			}
+		}
 	}
 	if len(e.Parked) > 0 {
 		o.Println("\nParked actors (see: bree extensions actor <id>):")
@@ -244,6 +258,20 @@ func (a *App) printExtension(e extension) {
 		}
 		o.Table([]string{"id", "type", "key", "reason"}, rows)
 	}
+}
+
+func (a *App) printApproval(v extensionVersion) {
+	o := a.Out
+	o.Printf("\nWaiting for approval: %s (%s)\n", v.ID, shortDigest(v.Digest))
+	if len(v.Approval.New) > 0 {
+		printPermissions(a, v.Approval.New, nil)
+	}
+	if v.Approval.Error != "" {
+		o.Printf("  ! Nobody was asked: %s\n", v.Approval.Error)
+	} else if len(v.Approval.Asked) > 0 {
+		o.Printf("  Asked in Slack: %s\n", strings.Join(v.Approval.Asked, ", "))
+	}
+	o.Printf("  An owner decides with: bree extensions approve %s (or decline)\n", v.ID)
 }
 
 func section(a *App, title string, items []string) {

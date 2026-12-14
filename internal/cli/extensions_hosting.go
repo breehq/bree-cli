@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"strings"
+
 	"github.com/breehq/bree-cli/internal/api"
 	"github.com/spf13/cobra"
 )
@@ -16,14 +18,23 @@ type hostedWorker struct {
 	LastActiveAt  string `json:"last_active_at"`
 }
 
+type waitingVersion struct {
+	Extension string   `json:"extension"`
+	VersionID string   `json:"version_id"`
+	Version   string   `json:"version"`
+	Asked     []string `json:"asked"`
+	Error     string   `json:"error"`
+}
+
 type hosting struct {
-	Repository      string         `json:"repository"`
-	Environment     string         `json:"environment"`
-	Status          string         `json:"status"`
-	Error           string         `json:"error"`
-	HeadCommit      string         `json:"head_commit"`
-	DeployedBuildID string         `json:"deployed_build_id"`
-	Workers         []hostedWorker `json:"workers"`
+	Repository      string           `json:"repository"`
+	Environment     string           `json:"environment"`
+	Status          string           `json:"status"`
+	Error           string           `json:"error"`
+	HeadCommit      string           `json:"head_commit"`
+	DeployedBuildID string           `json:"deployed_build_id"`
+	Workers         []hostedWorker   `json:"workers"`
+	Waiting         []waitingVersion `json:"waiting"`
 }
 
 func extensionsHostingCmd(app *App) *cobra.Command {
@@ -78,12 +89,28 @@ func printHosting(app *App, org string, h *hosting) error {
 	if h.Error != "" {
 		app.Out.Printf("Error:       %s\n", h.Error)
 	}
-	if len(h.Workers) == 0 {
-		return nil
+	if len(h.Workers) > 0 {
+		app.Out.Printf("\n")
+		printWorkers(app, h.Workers)
 	}
-	app.Out.Printf("\n")
-	rows := make([][]string, 0, len(h.Workers))
-	for _, w := range h.Workers {
+	if len(h.Waiting) > 0 {
+		app.Out.Printf("\nWaiting for an owner's approval:\n")
+		for _, w := range h.Waiting {
+			app.Out.Printf("  %s %s (%s)\n", w.Extension, shortDigest(w.Version), w.VersionID)
+			if w.Error != "" {
+				app.Out.Printf("    ! Nobody was asked: %s\n", w.Error)
+			} else if len(w.Asked) > 0 {
+				app.Out.Printf("    Asked in Slack: %s\n", strings.Join(w.Asked, ", "))
+			}
+		}
+		app.Out.Printf("An owner decides with: bree extensions approve <version-id> (or decline)\n")
+	}
+	return nil
+}
+
+func printWorkers(app *App, workers []hostedWorker) {
+	rows := make([][]string, 0, len(workers))
+	for _, w := range workers {
 		status := w.Status
 		if w.Suspended {
 			status += " (suspended)"
@@ -94,7 +121,6 @@ func printHosting(app *App, org string, h *hosting) error {
 		rows = append(rows, []string{w.Extension, w.VersionStatus, shortDigest(w.Version), status})
 	}
 	app.Out.Table([]string{"extension", "version", "digest", "worker"}, rows)
-	return nil
 }
 
 func extensionsHostingSetCmd(app *App) *cobra.Command {
