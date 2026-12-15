@@ -16,6 +16,7 @@ type connection struct {
 	Host       string `json:"host"`
 	ExternalID string `json:"external_id"`
 	Account    string `json:"account"`
+	Status     string `json:"status"`
 }
 
 type repository struct {
@@ -25,6 +26,23 @@ type repository struct {
 	Path          string   `json:"path"`
 	DefaultBranch string   `json:"default_branch"`
 	PushBranches  []string `json:"push_branches"`
+	Status        string   `json:"status"`
+}
+
+func connectionRows(cs []connection) [][]string {
+	rows := make([][]string, len(cs))
+	for i, x := range cs {
+		rows[i] = []string{x.Account, x.Provider, x.Host, x.ExternalID, x.Status}
+	}
+	return rows
+}
+
+func repositoryRows(rs []repository) [][]string {
+	rows := make([][]string, len(rs))
+	for i, x := range rs {
+		rows[i] = []string{x.Path, x.Host, x.DefaultBranch, strings.Join(x.PushBranches, " "), x.Status}
+	}
+	return rows
 }
 
 func authLinkCmd(app *App) *cobra.Command {
@@ -168,7 +186,11 @@ func gitConnectionsCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "connections",
 		Short: "List the organization's connections",
-		Args:  usageArgs(cobra.NoArgs),
+		Long: `List the organization's connections. A connection's status is active,
+suspended (its installation was suspended at the provider) or removed (the app
+was uninstalled); nothing starts on a repository of a connection that isn't
+active.`,
+		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := app.orgClient(cmd.Context())
 			if err != nil {
@@ -184,11 +206,7 @@ func gitConnectionsCmd(app *App) *cobra.Command {
 				app.Out.Object("connections", r.Connections, nil)
 				return nil
 			}
-			rows := make([][]string, len(r.Connections))
-			for i, x := range r.Connections {
-				rows[i] = []string{x.Account, x.Provider, x.Host, x.ExternalID}
-			}
-			app.Out.Table([]string{"account", "provider", "host", "id"}, rows)
+			app.Out.Table([]string{"account", "provider", "host", "id", "status"}, connectionRows(r.Connections))
 			return nil
 		},
 	}
@@ -199,7 +217,11 @@ func gitReposCmd(app *App) *cobra.Command {
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List the organization's repositories",
-		Args:  usageArgs(cobra.NoArgs),
+		Long: `List the organization's repositories. A repository's status is active or
+removed: taken out of the app's installation, or its connection removed. An
+owner adds a removed repository again with bree git repos add once the app can
+reach it.`,
+		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := app.orgClient(cmd.Context())
 			if err != nil {
@@ -215,11 +237,7 @@ func gitReposCmd(app *App) *cobra.Command {
 				app.Out.Object("repositories", r.Repositories, nil)
 				return nil
 			}
-			rows := make([][]string, len(r.Repositories))
-			for i, x := range r.Repositories {
-				rows[i] = []string{x.Path, x.Host, x.DefaultBranch, strings.Join(x.PushBranches, " ")}
-			}
-			app.Out.Table([]string{"repository", "host", "default branch", "bree may push"}, rows)
+			app.Out.Table([]string{"repository", "host", "default branch", "bree may push", "status"}, repositoryRows(r.Repositories))
 			return nil
 		},
 	}, &cobra.Command{
