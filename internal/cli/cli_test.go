@@ -214,6 +214,12 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 					return
 				}
 				reply(200, map[string]any{"build": map[string]any{"id": "b1", "status": "failed", "error": "the build was cancelled"}})
+			case "/api/v0/git/connections":
+				reply(200, map[string]any{"connections": []map[string]any{
+					{"id": "g1", "provider": "github", "host": "github.com", "external_id": "7", "account": "acme", "status": "suspended"}}})
+			case "/api/v0/git/repositories":
+				reply(200, map[string]any{"repositories": []map[string]any{
+					{"id": "r1", "provider": "github", "host": "github.com", "path": "acme/api", "default_branch": "main", "push_branches": []string{"bree/*"}, "status": "removed"}}})
 			case "/api/v0/tool-caches":
 				reply(200, map[string]any{"tool_caches": []map[string]any{{"name": "npm", "layers": 2, "bytes": 2500000, "created": "2026-11-28T12:00:00Z"}}})
 			case "/api/v0/tool-caches/npm":
@@ -689,6 +695,35 @@ func TestToolCachesListAndEvict(t *testing.T) {
 	}
 	if r := run(t, "environments", "tool-caches", "evict", "npm"); r.code != 0 {
 		t.Fatalf("evict: exit %d: %s", r.code, r.err)
+	}
+}
+
+func TestGitConnectionsAndReposShowTheirStatus(t *testing.T) {
+	f := &fakeCore{orgs: []map[string]string{{"slug": "acme"}}}
+	srv := setup(t, f)
+	run(t, "auth", "login", "--server", srv.URL)
+	r := run(t, "git", "connections")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if c := lines(t, r.stdout)[0]["connections"].([]any)[0].(map[string]any); c["status"] != "suspended" {
+		t.Fatalf("connection: %v", c)
+	}
+	r = run(t, "git", "repos", "list")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.err)
+	}
+	if repo := lines(t, r.stdout)[0]["repositories"].([]any)[0].(map[string]any); repo["status"] != "removed" {
+		t.Fatalf("repository: %v", repo)
+	}
+
+	rows := connectionRows([]connection{{Account: "acme", Provider: "github", Host: "github.com", ExternalID: "7", Status: "suspended"}})
+	if got := strings.Join(rows[0], " "); got != "acme github github.com 7 suspended" {
+		t.Fatalf("connection row: %q", got)
+	}
+	rows = repositoryRows([]repository{{Path: "acme/api", Host: "github.com", DefaultBranch: "main", PushBranches: []string{"bree/*"}, Status: "removed"}})
+	if got := strings.Join(rows[0], " "); got != "acme/api github.com main bree/* removed" {
+		t.Fatalf("repository row: %q", got)
 	}
 }
 
