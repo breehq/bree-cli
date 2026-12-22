@@ -345,7 +345,7 @@ func run(t *testing.T, args ...string) result {
 	return result{code, out.String(), errOut.String()}
 }
 
-func setup(t *testing.T, f *fakeCore) *httptest.Server {
+func setup(t *testing.T, f interface{ handler(*testing.T) http.Handler }) *httptest.Server {
 	t.Helper()
 	keyring.MockInit()
 	t.Setenv("BREE_CONFIG_DIR", t.TempDir())
@@ -1077,6 +1077,10 @@ func TestActivityLines(t *testing.T) {
 	got := eventLine(map[string]any{"kind": "sandbox", "sandbox": "f-abc", "state": "running", "previous": "resuming", "previous_ms": 420.0, "node": "core1"})
 	if !strings.HasSuffix(got, "core1  f-abc: awake in 420 ms") {
 		t.Errorf("event: %q", got)
+	}
+	got = eventLine(map[string]any{"kind": "app.message", "app": "crm", "from": "Ana", "bytes": 12.0, "node": "core1"})
+	if !strings.HasSuffix(got, "core1  app crm: message from Ana, text withheld") {
+		t.Errorf("app message: %q", got)
 	}
 }
 
