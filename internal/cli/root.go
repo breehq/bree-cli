@@ -90,7 +90,7 @@ func newRoot(app *App) *cobra.Command {
 	root.PersistentFlags().BoolVar(&app.JSON, "json", false, "print JSON (the default when stdout isn't a terminal)")
 
 	root.AddCommand(activityCmd(app), buildsCmd(app), authCmd(app), profileCmd(app), orgsCmd(app), membersCmd(app), invitesCmd(app),
-		secretsCmd(app), networkCmd(app), mcpCmd(app), appsCmd(app), toolsCmd(app), approvalsCmd(app), extensionsCmd(app), eventsCmd(app), environmentsCmd(app), gitCmd(app), slackCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
+		secretsCmd(app), networkCmd(app), mcpCmd(app), appsCmd(app), agentProfilesCmd(app), toolsCmd(app), approvalsCmd(app), extensionsCmd(app), eventsCmd(app), environmentsCmd(app), gitCmd(app), slackCmd(app), conversationsCmd(app), tasksCmd(app), versionCmd(app))
 	root.SetHelpCommand(helpCmd(app, root))
 	return root
 }

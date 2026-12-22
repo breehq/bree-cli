@@ -54,6 +54,7 @@ func deciders(d string) string {
 }
 
 var approvalOptions = map[string]string{
+	"approve":  "what's described above",
 	"once":     "this call only",
 	"session":  "calls like it for the rest of the agent's session",
 	"task":     "for the task, while it's open",
@@ -71,6 +72,8 @@ func approvalsCmd(app *App) *cobra.Command {
   network_access      an agent's request for network access (bree network)
   extension_version   an extension version with permissions to approve
                       (bree extensions)
+  profile_activation  a version of an agent profile an agent asked to activate
+                      (bree profiles)
 
 A tool call waits up to its rule's timeout, 10 minutes by default, and is
 declined when nobody answers. Each approval names who may decide it: the
@@ -134,7 +137,7 @@ func approvalsListCmd(app *App) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&status, "status", "pending", "pending, approved, declined, expired, ended, superseded, merged_live, or all")
-	f.StringVar(&kind, "kind", "", "only this kind: tool_call, network_access or extension_version")
+	f.StringVar(&kind, "kind", "", "only this kind: tool_call, network_access, extension_version or profile_activation")
 	f.StringVar(&task, "task", "", "only approvals for this task")
 	f.StringVar(&conversation, "conversation", "", "only approvals for this conversation")
 	return cmd

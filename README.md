@@ -125,6 +125,16 @@ bree apps show crm       # which tools ask, run without asking, or run with nobo
 bree apps disable crm    # its access ends at once
 ```
 
+Give the agent people talk with another job, from a directory holding
+`profile.toml`, `instructions.md` and `procedures/<name>/SKILL.md`:
+
+```bash
+bree profiles push profiles/support       # publishes a version
+bree profiles try support --version 1 --cases cases.json
+bree profiles activate support 1
+bree conversations new --agent-profile support --message "where's my refund?"
+```
+
 Signing in opens a browser where you approve the CLI. With no display (SSH, CI,
 containers) it prints the link instead. Add `--json` to any command for
 machine-readable output; sign-in then streams `authorize` and `logged_in` events.

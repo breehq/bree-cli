@@ -172,6 +172,18 @@ ADR 0039 in the home repo: an app vouches for its own people, and Bree talks wit
 | K3 | **What an app may do reads at a glance:** `show` lists which tools ask, run without asking, and run with nobody present. | Built |
 | K4 | **Withheld text is said, not left blank:** an owner's view of an approval from an app's conversation says its text is withheld. | Built |
 
+## Agent profiles
+
+ADR 0040 in the home repo: a profile says what a front agent is for and how it works, and grants it nothing.
+
+| # | Decision | Status |
+|---|---|---|
+| F1 | **A profile is a directory, sent whole:** `profile.toml` (name, display_name, tools, model, delegates), `instructions.md` and `procedures/<name>/SKILL.md`. `bree profiles push` refuses unknown keys, other files among the procedures and any symlink, and leaves the limits to the core. | Built |
+| F2 | **Publishing and activating are apart.** `push` makes a version; `activate` (or `push --activate`) makes it live, with `--move-open` for open conversations, and `withdraw` takes one back. An agent's request to activate one is decided with `bree approvals`. | Built |
+| F3 | **Code chooses a conversation's profile:** `bree profiles default` and `channel` for the organization, `conversations new --agent-profile` and `--version` for one conversation (`--profile` picks the CLI's own). `addition` adds to an app's profile. | Built |
+| F4 | **A version is tried before it's live.** `bree profiles try` runs saved cases and shows each answer beside the active version's, offering only the tools named with `--tool`. An app's profile is tried through the app: `--app` without cases lets it open conversations on that version for an hour. | Built |
+| F5 | **What wrote something is shown:** `conversations show` and `activity` give a run's profile and version, and a followed conversation says when a withdrawn version wrote it. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |

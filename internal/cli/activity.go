@@ -116,6 +116,9 @@ func eventLine(e map[string]any) string {
 		}
 	case "run.started":
 		text = fmt.Sprintf("%s: started working", who)
+		if v := num("version"); v > 0 {
+			text += fmt.Sprintf(" (%s version %.0f)", str("profile"), v)
+		}
 	case "run.ended":
 		text = fmt.Sprintf("agent %s: run %s", clip(str("agent_id"), 8), str("status"))
 	case "agent.tool":
