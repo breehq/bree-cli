@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/breehq/bree-cli/internal/clierr"
 	"github.com/breehq/bree-cli/internal/output"
@@ -175,6 +176,16 @@ func (f *fakeCore) handler(t *testing.T) http.Handler {
 				reply(201, map[string]any{"id": "c1", "front_agent": map[string]any{"status": "pending", "last_seq": 0}})
 			case "/api/v0/conversations/c1/messages":
 				reply(202, map[string]any{"message": map[string]string{"id": "m1"}})
+			case "/api/v0/conversations/c2/messages", "/api/v0/conversations/c3/messages", "/api/v0/tasks/t2/messages":
+				reply(202, map[string]any{"message": map[string]string{"id": "m2"}})
+			case "/api/v0/conversations/c2", "/api/v0/conversations/c3", "/api/v0/tasks/t2":
+				reply(200, map[string]any{"id": "c2", "front_agent": map[string]any{"status": "ready", "last_seq": 0}})
+			case "/api/v0/conversations/c2/events", "/api/v0/conversations/c3/events", "/api/v0/tasks/t2/events":
+				w.Header().Set("Content-Type", "application/x-ndjson")
+			case "/api/v0/conversations/c2/messages/m2", "/api/v0/tasks/t2/messages/m2":
+				reply(200, map[string]any{"message": map[string]any{"id": "m2", "status": "failed", "error": "the sandbox could not be set up"}})
+			case "/api/v0/conversations/c3/messages/m2":
+				reply(200, map[string]any{"message": map[string]any{"id": "m2", "status": "cancelled", "error": nil}})
 			case "/api/v0/conversations/c1/events", "/api/v0/tasks/t1/events":
 				w.Header().Set("Content-Type", "application/x-ndjson")
 				for _, e := range []string{
@@ -1120,5 +1131,26 @@ func TestHelpAnswersCommandsFromTheCLIAndQuestionsFromTheCatalog(t *testing.T) {
 		Agents: map[string]catalogAgent{"task": {Status: "needs_setup", Missing: []catalogNeed{{Need: "requests on", Setup: "bree network requests enable --kind task"}}}}}})
 	if !strings.Contains(out.String(), "task: needs setup (requests on: bree network requests enable --kind task)") {
 		t.Fatalf("text catalog: %s", out.String())
+	}
+}
+
+func TestSayFailsWhenTheMessageNeverReachesTheAgent(t *testing.T) {
+	srv := setup(t, &fakeCore{orgs: []map[string]string{{"slug": "acme"}}})
+	run(t, "auth", "login", "--server", srv.URL)
+	for _, tc := range []struct{ group, id, why string }{
+		{"conversations", "c2", "the sandbox could not be set up"},
+		{"tasks", "t2", "the sandbox could not be set up"},
+		{"conversations", "c3", "the message was cancelled before the agent took it in"},
+	} {
+		r := make(chan result, 1)
+		go func() { r <- run(t, tc.group, "say", tc.id, "hello") }()
+		select {
+		case got := <-r:
+			if got.code != clierr.ExitFailed || !strings.Contains(got.err, tc.why) || !strings.Contains(got.stdout, "message_failed") {
+				t.Errorf("%s: %d %s%s", tc.id, got.code, got.stdout, got.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: still waiting for a message that failed", tc.id)
+		}
 	}
 }
