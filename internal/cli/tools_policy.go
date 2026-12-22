@@ -320,7 +320,7 @@ Conditions:
   --environments   environment names
   --roles          the role of the person the agent acts for: owner, member
   --surfaces       where the work came from: slack, api (the CLI and API),
-                   github, linear
+                   github, linear, app:<name>
   --extension      true: only work an extension started; false: only work it
                    didn't
 
@@ -394,7 +394,7 @@ Needs the setup scope.`,
 	f.StringSliceVar(&repos, "repos", nil, "only work in these repositories")
 	f.StringSliceVar(&envs, "environments", nil, "only work in these environments")
 	f.StringSliceVar(&roles, "roles", nil, "only for people with these roles: owner, member")
-	f.StringSliceVar(&surfaces, "surfaces", nil, "only work from these surfaces: slack, api, github, linear")
+	f.StringSliceVar(&surfaces, "surfaces", nil, "only work from these surfaces: slack, api, github, linear, app:<name>")
 	f.StringVar(&extension, "extension", "", "true: only work an extension started; false: only work it didn't")
 	f.StringVar(&approvers, "approvers", "", "with ask: person (default) or owners")
 	f.DurationVar(&timeout, "timeout", 0, "with ask: how long to wait for an answer (default 10m)")

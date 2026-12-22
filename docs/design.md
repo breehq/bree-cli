@@ -161,6 +161,29 @@ ADR 0018 in the home repo: agents get every tool through the core's tool gateway
 | M3 | **`bree tools policy` shows and changes the tool policy:** the organization's switch, each server's switch, and rules with their specificity and conditions. `check` evaluates a call in a context and names what decided it. The help explains precedence: the most specific rule wins, deny beats ask beats allow on ties, and unmatched tools follow the server's switch, then the organization's. | Built |
 | M4 | **One list for decisions:** `bree approvals` lists, shows and decides tool-call asks, network requests and extension versions. `show` gives what was asked, what the agent was doing, who may decide and the options you have. `bree network requests` and `bree extensions approve` stay for their own kinds. | Built |
 
+## Connected apps
+
+ADR 0039 in the home repo: an app vouches for its own people, and Bree talks with them inside it.
+
+| # | Decision | Status |
+|---|---|---|
+| K1 | **`bree apps` manages connected apps:** `add` and `update` take the public keys (a URL or a file), the MCP server and the agent profiles it may name (`--agent-profile`, since `--profile` picks the CLI's own); `add` also takes the tools, which run without asking and which with nobody present, and `access set` changes those. `enable` and `disable` as for network requests; there's no `remove`, since names are never reused. Email linking is set by `update --link-email-domain`, and `""` clears a list. | Built |
+| K2 | **`bree apps access` turns an app on or off in the organization,** with `set` and `off`, and `set` replaces all three tool lists. | Built |
+| K3 | **What an app may do reads at a glance:** `show` lists which tools ask, run without asking, and run with nobody present. | Built |
+| K4 | **Withheld text is said, not left blank:** an owner's view of an approval from an app's conversation says its text is withheld. | Built |
+
+## Agent profiles
+
+ADR 0040 in the home repo: a profile says what a front agent is for and how it works, and grants it nothing.
+
+| # | Decision | Status |
+|---|---|---|
+| F1 | **A profile is a directory, sent whole:** `profile.toml` (name, display_name, tools, model, delegates), `instructions.md` and `procedures/<name>/SKILL.md`. `bree profiles push` refuses unknown keys, other files among the procedures and any symlink, and leaves the limits to the core. | Built |
+| F2 | **Publishing and activating are apart.** `push` makes a version; `activate` (or `push --activate`) makes it live, with `--move-open` for open conversations, and `withdraw` takes one back. An agent's request to activate one is decided with `bree approvals`. | Built |
+| F3 | **Code chooses a conversation's profile:** `bree profiles default` and `channel` for the organization, `conversations new --agent-profile` and `--version` for one conversation (`--profile` picks the CLI's own). `addition` adds to an app's profile. | Built |
+| F4 | **A version is tried before it's live.** `bree profiles try` runs saved cases and shows each answer beside the active version's, offering only the tools named with `--tool`. An app's profile is tried through the app: `--app` without cases lets it open conversations on that version for an hour. | Built |
+| F5 | **What wrote something is shown:** `conversations show` and `activity` give a run's profile and version, and a followed conversation says when a withdrawn version wrote it. | Built |
+
 ## Distribution and updates
 
 | # | Decision | Status |

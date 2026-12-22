@@ -9,13 +9,14 @@ import (
 )
 
 type approvalView struct {
-	ID      string         `json:"id"`
-	Kind    string         `json:"kind"`
-	Status  string         `json:"status"`
-	Title   string         `json:"title"`
-	Summary string         `json:"summary"`
-	Details map[string]any `json:"details"`
-	Context struct {
+	ID       string         `json:"id"`
+	Kind     string         `json:"kind"`
+	Status   string         `json:"status"`
+	Title    string         `json:"title"`
+	Summary  string         `json:"summary"`
+	Details  map[string]any `json:"details"`
+	Withheld bool           `json:"withheld,omitempty"`
+	Context  struct {
 		AgentKind  string `json:"agent_kind,omitempty"`
 		Repository string `json:"repository,omitempty"`
 		Task       *struct {
@@ -53,6 +54,7 @@ func deciders(d string) string {
 }
 
 var approvalOptions = map[string]string{
+	"approve":  "what's described above",
 	"once":     "this call only",
 	"session":  "calls like it for the rest of the agent's session",
 	"task":     "for the task, while it's open",
@@ -70,12 +72,15 @@ func approvalsCmd(app *App) *cobra.Command {
   network_access      an agent's request for network access (bree network)
   extension_version   an extension version with permissions to approve
                       (bree extensions)
+  profile_activation  a version of an agent profile an agent asked to activate
+                      (bree profiles)
 
 A tool call waits up to its rule's timeout, 10 minutes by default, and is
 declined when nobody answers. Each approval names who may decide it: the
 person the agent acts for, an owner, or either. Owners see every approval;
-members see those for them or that they may decide. Approving and declining
-need the write scope.`,
+members see those for them or that they may decide. For a call in an app's
+conversation (bree apps), an owner sees that it was asked and decided, with its
+text withheld. Approving and declining need the write scope.`,
 	}
 	cmd.AddCommand(approvalsListCmd(app), approvalsShowCmd(app), approvalsApproveCmd(app), approvalsDeclineCmd(app))
 	return cmd
@@ -120,7 +125,11 @@ func approvalsListCmd(app *App) *cobra.Command {
 				if a.For != nil {
 					who = *a.For
 				}
-				rows[i] = []string{a.ID, a.Kind, a.Status, a.Title, who, day(a.CreatedAt)}
+				what := a.Title
+				if a.Withheld {
+					what = strings.TrimSpace(what + " (text withheld)")
+				}
+				rows[i] = []string{a.ID, a.Kind, a.Status, what, who, day(a.CreatedAt)}
 			}
 			app.Out.Table([]string{"id", "kind", "status", "what", "for", "asked"}, rows)
 			return nil
@@ -128,7 +137,7 @@ func approvalsListCmd(app *App) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&status, "status", "pending", "pending, approved, declined, expired, ended, superseded, merged_live, or all")
-	f.StringVar(&kind, "kind", "", "only this kind: tool_call, network_access or extension_version")
+	f.StringVar(&kind, "kind", "", "only this kind: tool_call, network_access, extension_version or profile_activation")
 	f.StringVar(&task, "task", "", "only approvals for this task")
 	f.StringVar(&conversation, "conversation", "", "only approvals for this conversation")
 	return cmd
@@ -165,6 +174,9 @@ func showApproval(app *App, a approvalView) {
 	app.Out.Printf("Approval %s (%s), %s\n", a.ID, a.Kind, a.Status)
 	if a.Summary != "" {
 		app.Out.Printf("\n%s\n\n", strings.TrimRight(a.Summary, "\n"))
+	}
+	if a.Withheld {
+		app.Out.Printf("Text withheld: this is from an app's conversation, so what was asked and what the agent was doing are shown only there.\n")
 	}
 	ctx := a.Context
 	if a.For != nil {

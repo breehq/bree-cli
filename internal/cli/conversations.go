@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/breehq/bree-cli/internal/api"
@@ -18,7 +19,28 @@ type conversation struct {
 		Error   string `json:"error"`
 		LastSeq int64  `json:"last_seq"`
 	} `json:"front_agent"`
-	Tasks []task `json:"tasks"`
+	Tasks []task            `json:"tasks"`
+	Runs  []conversationRun `json:"runs,omitempty"`
+}
+
+type conversationRun struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	StartedAt string `json:"started_at"`
+	Profile   string `json:"profile"`
+	Version   *int   `json:"version"`
+	Withdrawn bool   `json:"withdrawn"`
+}
+
+func (r conversationRun) behind() string {
+	s := r.Profile
+	if r.Version != nil {
+		s += fmt.Sprintf(" version %d", *r.Version)
+	}
+	if r.Withdrawn {
+		s += " (withdrawn)"
+	}
+	return s
 }
 
 type sent struct {
@@ -41,13 +63,15 @@ it tells you when they're done.`,
 }
 
 func convNewCmd(app *App) *cobra.Command {
-	var title, message string
+	var title, message, agentProfile string
+	var version int
 	var noWait bool
 	cmd := &cobra.Command{
 		Use:   "new",
 		Short: "Start a conversation, optionally with a first message",
 		Example: `  bree conversations new --message "what can you do?"
-  bree conversations new --title "Release prep"`,
+  bree conversations new --title "Release prep"
+  bree conversations new --agent-profile support --version 4`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := app.orgClient(cmd.Context())
@@ -58,6 +82,12 @@ func convNewCmd(app *App) *cobra.Command {
 			body := map[string]any{}
 			if title != "" {
 				body["title"] = title
+			}
+			if agentProfile != "" {
+				body["profile"] = agentProfile
+			}
+			if cmd.Flags().Changed("version") {
+				body["version"] = version
 			}
 			if err := c.Post(cmd.Context(), "/conversations", body, &conv); err != nil {
 				return api.CLIError(err)
@@ -81,6 +111,8 @@ func convNewCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&title, "title", "", "a title")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "a first message for Bree")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "don't wait for Bree's reply")
+	cmd.Flags().StringVar(&agentProfile, "agent-profile", "", "the agent profile to talk with (see: bree profiles list)")
+	cmd.Flags().IntVar(&version, "version", 0, "a version of the profile; one that isn't active is a trial, for owners")
 	return cmd
 }
 
@@ -144,6 +176,7 @@ func convShowCmd(app *App) *cobra.Command {
 				}
 				app.Out.Printf("Bree       %s\n", status)
 			}
+			showRuns(app, conv.Runs)
 			if len(conv.Tasks) == 0 {
 				app.Out.Println("Tasks      none")
 				return nil
@@ -157,6 +190,17 @@ func convShowCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func showRuns(app *App, runs []conversationRun) {
+	if len(runs) == 0 {
+		return
+	}
+	app.Out.Printf("\n%s\n", app.Out.Bold("Latest runs"))
+	for _, r := range runs[:min(len(runs), 5)] {
+		app.Out.Printf("  %s  %s  %-9s %s\n", app.Out.Dim(shortID(r.ID)), app.Out.Dim(clock(r.StartedAt)), r.Status, r.behind())
+	}
+	app.Out.Println()
 }
 
 func convSayCmd(app *App) *cobra.Command {

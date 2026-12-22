@@ -76,11 +76,12 @@ func (c *Client) Delete(ctx context.Context, path string, out any) error {
 
 // Event is one line of an agent's event stream.
 type Event struct {
-	Seq   int64           `json:"seq"`
-	Type  string          `json:"type"`
-	RunID string          `json:"run_id"`
-	At    string          `json:"at"`
-	Event json.RawMessage `json:"event"`
+	Seq       int64           `json:"seq"`
+	Type      string          `json:"type"`
+	RunID     string          `json:"run_id"`
+	At        string          `json:"at"`
+	Event     json.RawMessage `json:"event"`
+	Withdrawn bool            `json:"withdrawn,omitempty"`
 }
 
 // Stream long-polls an NDJSON event endpoint once: events after `after`, then

@@ -98,6 +98,8 @@ func eventLine(e map[string]any) string {
 		text = fmt.Sprintf("Slack: %s wrote %q", str("from"), clip(str("text"), 80))
 	case "slack.reply":
 		text = "Slack: Bree replied"
+	case "app.message":
+		text = fmt.Sprintf("app %s: message from %s, text withheld", str("app"), str("from"))
 	case "agent.setting_up":
 		text = fmt.Sprintf("%s: creating its sandbox", who)
 	case "agent.created":
@@ -114,6 +116,9 @@ func eventLine(e map[string]any) string {
 		}
 	case "run.started":
 		text = fmt.Sprintf("%s: started working", who)
+		if v := num("version"); v > 0 {
+			text += fmt.Sprintf(" (%s version %.0f)", str("profile"), v)
+		}
 	case "run.ended":
 		text = fmt.Sprintf("agent %s: run %s", clip(str("agent_id"), 8), str("status"))
 	case "agent.tool":

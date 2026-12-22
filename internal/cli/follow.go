@@ -54,10 +54,15 @@ func runEnded(en entry) (bool, string) {
 // stop says so (with a failure, or "" for success). A nil stop runs until
 // interrupted.
 func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after int64, stop func(api.Event, entry) (bool, string)) error {
-	var failed string
+	var failed, flagged string
 	misses := 0
 	for {
 		last, stopped, err := c.Stream(ctx, path, after, 25, func(e api.Event) bool {
+			if e.Withdrawn && !a.Out.JSON && e.RunID != flagged {
+				flagged = e.RunID
+				a.clearStatus()
+				a.Out.Printf("\n%s\n", a.Out.Dim("── written by a withdrawn profile version"))
+			}
 			a.render(e)
 			if stop == nil {
 				return false
@@ -149,7 +154,11 @@ func (a *App) render(e api.Event) {
 	if a.Out.JSON {
 		var data any
 		json.Unmarshal(e.Event, &data)
-		a.Out.Event("agent_event", map[string]any{"seq": e.Seq, "type": e.Type, "run_id": e.RunID, "at": e.At, "data": data})
+		fields := map[string]any{"seq": e.Seq, "type": e.Type, "run_id": e.RunID, "at": e.At, "data": data}
+		if e.Withdrawn {
+			fields["withdrawn"] = true
+		}
+		a.Out.Event("agent_event", fields)
 		return
 	}
 	a.clearStatus()
