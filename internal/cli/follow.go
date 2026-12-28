@@ -16,10 +16,16 @@ import (
 // reach the agent or the run failed; without one, it runs until interrupted.
 func (a *App) follow(ctx context.Context, c *api.Client, path string, after int64, message string) error {
 	if message == "" {
-		return a.followUntil(ctx, c, path, after, nil)
+		return a.followUntil(ctx, c, path, after, nil, nil)
 	}
 	var run string
-	return a.followUntil(ctx, c, path, after, func(e api.Event, en entry) (bool, string) {
+	undelivered := func() (bool, string) {
+		if run != "" {
+			return false, ""
+		}
+		return true, undeliveredReason(ctx, c, strings.TrimSuffix(path, "/events")+"/messages/"+message)
+	}
+	return a.followUntil(ctx, c, path, after, undelivered, func(e api.Event, en entry) (bool, string) {
 		if run == "" && en.answers(message) {
 			if en.Message.Error != nil {
 				return true, en.Message.Error.Message
@@ -35,7 +41,31 @@ func (a *App) follow(ctx context.Context, c *api.Client, path string, after int6
 
 // followUntilIdle streams an agent's events from after until a run ends.
 func (a *App) followUntilIdle(ctx context.Context, c *api.Client, path string, after int64) error {
-	return a.followUntil(ctx, c, path, after, func(_ api.Event, en entry) (bool, string) { return runEnded(en) })
+	return a.followUntil(ctx, c, path, after, nil, func(_ api.Event, en entry) (bool, string) { return runEnded(en) })
+}
+
+// undeliveredReason says why the message at path won't reach the agent, or ""
+// while it may. No event says so. A core too old to be asked reads as "".
+func undeliveredReason(ctx context.Context, c *api.Client, path string) string {
+	var r struct {
+		Message struct {
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		} `json:"message"`
+	}
+	if err := c.Get(ctx, path, &r); err != nil {
+		return ""
+	}
+	switch r.Message.Status {
+	case "failed":
+		if r.Message.Error == "" {
+			return "the message didn't reach the agent"
+		}
+		return r.Message.Error
+	case "cancelled":
+		return "the message was cancelled before the agent took it in"
+	}
+	return ""
 }
 
 // runEnded reports whether this entry ends a run, and why it failed if it did.
@@ -52,12 +82,16 @@ func runEnded(en entry) (bool, string) {
 
 // followUntil streams an agent's events from after, rendering each, until
 // stop says so (with a failure, or "" for success). A nil stop runs until
-// interrupted.
-func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after int64, stop func(api.Event, entry) (bool, string)) error {
+// interrupted. When the stream goes quiet it asks undelivered, unless nil,
+// whether a message is still to be taken in, and why it never will be if so.
+func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after int64, undelivered func() (bool, string), stop func(api.Event, entry) (bool, string)) error {
 	var failed string
-	misses := 0
+	misses, wait := 0, 25
+	if undelivered != nil {
+		wait = 5
+	}
 	for {
-		last, stopped, err := c.Stream(ctx, path, after, 25, func(e api.Event) bool {
+		last, stopped, err := c.Stream(ctx, path, after, wait, func(e api.Event) bool {
 			a.render(e)
 			if stop == nil {
 				return false
@@ -88,6 +122,16 @@ func (a *App) followUntil(ctx context.Context, c *api.Client, path string, after
 			misses = 0
 			if a.Out.JSON {
 				a.Out.Event("heartbeat", map[string]any{"cursor": last})
+			}
+			if undelivered != nil {
+				waiting, why := undelivered()
+				if why != "" {
+					a.clearStatus()
+					return clierr.New(clierr.ExitFailed, "message_failed", "%s", why)
+				}
+				if !waiting {
+					undelivered, wait = nil, 25
+				}
 			}
 		}
 		after = last
