@@ -115,6 +115,16 @@ bree tasks environment <task id>                 # its build, and whether its br
 already work on: it lists them (exit 7) so you can continue one, or start
 anyway with `--new`.
 
+Connect a product of yours, so the people signed in to it can talk with Bree
+inside it:
+
+```bash
+bree apps add crm --jwks-url https://crm.example.com/jwks.json \
+  --mcp-url https://crm.example.com/mcp --tool get_record,add_note --no-ask get_record
+bree apps show crm       # which tools ask, run without asking, or run with nobody present
+bree apps disable crm    # its access ends at once
+```
+
 Signing in opens a browser where you approve the CLI. With no display (SSH, CI,
 containers) it prints the link instead. Add `--json` to any command for
 machine-readable output; sign-in then streams `authorize` and `logged_in` events.
